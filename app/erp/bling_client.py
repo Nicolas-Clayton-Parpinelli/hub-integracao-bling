@@ -27,9 +27,10 @@ from app.erp.base import (
 
 class LimitadorDeTaxa:
     """Garante no máximo N requisições por segundo neste processo.
-    O Bling aceita 3 por segundo por conta; acima disso devolve 429."""
+    O Bling aceita 3 por segundo por conta; acima disso devolve 429.
+    O padrão é 2,8 e não 3: a folga cobre a diferença entre o nosso relógio e o do Bling."""
 
-    def __init__(self, por_segundo: float = 3.0, relogio=time.monotonic, dormir=time.sleep):
+    def __init__(self, por_segundo: float = 2.8, relogio=time.monotonic, dormir=time.sleep):
         self._intervalo = 1.0 / por_segundo
         self._proxima = 0.0
         self._trava = threading.Lock()
@@ -57,7 +58,7 @@ class BlingClient(ErpClient):
         self._obter_token = obter_token
         self._limitador = limitador or LimitadorDeTaxa()
         self._http = httpx2.Client(
-            base_url=get_settings().bling_api_url, transport=transport, timeout=20
+            base_url=get_settings().erp().api_url, transport=transport, timeout=20
         )
 
     def _get(self, caminho: str, params=None) -> dict:

@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,9 +22,49 @@ class Settings(BaseSettings):
     bling_oauth_url: str = "https://www.bling.com.br/Api/v3/oauth"
     bling_api_url: str = "https://api.bling.com.br/Api/v3"
 
+    # Bling falso. A URL pública é a que o navegador abre (tela de autorizar);
+    # a interna é a que o hub usa dentro do Docker (nome do serviço no compose).
+    mock_bling_url_publica: str = "http://localhost:8001"
+    mock_bling_url_interna: str = "http://localhost:8001"
+    mock_bling_client_id: str = "hub-local"
+    mock_bling_client_secret: str = "segredo-local"
+
     # Chave Fernet que criptografa os tokens no banco. Gere com:
     # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     token_encryption_key: str = ""
+
+    def erp(self) -> "ErpEndpoints":
+        """Endereços e credenciais do ERP ativo. O hub usa o mesmo código para os dois:
+        só os endereços mudam."""
+        if self.erp_backend == "mock":
+            return ErpEndpoints(
+                provider="bling-falso",
+                authorize_url=f"{self.mock_bling_url_publica}/Api/v3/oauth/authorize",
+                token_url=f"{self.mock_bling_url_interna}/Api/v3/oauth/token",
+                api_url=f"{self.mock_bling_url_interna}/Api/v3",
+                client_id=self.mock_bling_client_id,
+                client_secret=self.mock_bling_client_secret,
+            )
+        if self.erp_backend == "real":
+            return ErpEndpoints(
+                provider="bling",
+                authorize_url=f"{self.bling_oauth_url}/authorize",
+                token_url=f"{self.bling_oauth_url}/token",
+                api_url=self.bling_api_url,
+                client_id=self.bling_client_id,
+                client_secret=self.bling_client_secret,
+            )
+        raise ValueError(f"ERP_BACKEND inválido: {self.erp_backend!r} (use 'mock' ou 'real')")
+
+
+@dataclass(frozen=True)
+class ErpEndpoints:
+    provider: str
+    authorize_url: str
+    token_url: str
+    api_url: str
+    client_id: str
+    client_secret: str
 
 
 @lru_cache

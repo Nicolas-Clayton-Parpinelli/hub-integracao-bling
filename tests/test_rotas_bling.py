@@ -23,7 +23,7 @@ def test_callback_com_state_falso_e_recusado(session):
 def test_callback_completo_conecta(session, monkeypatch):
     def troca_falsa(sess, code, transport=None):
         t = token_store.Tokens("a", "r", datetime.now(UTC) + timedelta(hours=6))
-        token_store.salvar(sess, bling_oauth.PROVIDER, t)
+        token_store.salvar(sess, bling_oauth.provider(), t)
         return t
 
     monkeypatch.setattr(bling_oauth, "trocar_code", troca_falsa)
