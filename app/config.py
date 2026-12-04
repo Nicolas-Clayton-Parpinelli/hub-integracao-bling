@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     mock_bling_client_id: str = "hub-local"
     mock_bling_client_secret: str = "segredo-local"
 
+    # Segredo compartilhado com a loja para assinar os webhooks (HMAC-SHA256).
+    loja_webhook_secret: str = ""
+    # Para onde a loja manda os pedidos (no compose: http://api:8000/...).
+    hub_webhook_url: str = "http://localhost:8000/webhooks/loja/pedidos"
+
     # Chave Fernet que criptografa os tokens no banco. Gere com:
     # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     token_encryption_key: str = ""
