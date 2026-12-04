@@ -30,7 +30,16 @@ def provider() -> str:
     return get_settings().erp().provider
 
 
+def verificar_configuracao() -> None:
+    """Falha antes de mandar a pessoa ao Bling, e não depois de ela autorizar."""
+    erp = get_settings().erp()
+    if not erp.client_id or not erp.client_secret:
+        raise ErpAuthError("Credenciais do aplicativo não configuradas (veja o .env.example)")
+    token_store.validar_chave()
+
+
 def url_de_autorizacao(session: Session) -> str:
+    verificar_configuracao()
     state = secrets.token_urlsafe(32)
     session.add(OAuthState(state=state))
     session.flush()
