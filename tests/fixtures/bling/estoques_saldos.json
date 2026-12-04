@@ -1,0 +1,6 @@
+{
+  "data": [
+    {"produto": {"id": 16559856843, "codigo": "SKU-001"}, "saldoFisicoTotal": 10, "saldoVirtualTotal": 10, "depositos": [{"id": 14887164856, "saldoFisico": 10, "saldoVirtual": 10}]},
+    {"produto": {"id": 16559856844, "codigo": "SKU-002"}, "saldoFisicoTotal": 0, "saldoVirtualTotal": 0, "depositos": [{"id": 14887164856, "saldoFisico": 0, "saldoVirtual": 0}]}
+  ]
+}

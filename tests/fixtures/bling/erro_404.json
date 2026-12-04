@@ -1,0 +1,7 @@
+{
+  "error": {
+    "type": "RESOURCE_NOT_FOUND",
+    "message": "Recurso não encontrado",
+    "description": "O recurso requisitado não foi encontrado."
+  }
+}
