@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block conteudo %}
+<h1>Produtos</h1>
+<p class="sub">Escolha as quantidades e finalize. O pedido vai para o hub, que o cria no ERP.</p>
+{% if erro %}<div class="alerta erro" role="alert">{{ erro }}</div>{% endif %}
+<form method="post" action="/checkout">
+  <div class="grade">
+  {% for p in produtos %}
+    <div class="cartao produto">
+      <h2>{{ p.nome }}</h2>
+      <div class="sku">{{ p.sku }}</div>
+      <div class="preco">{{ p.preco | brl }}</div>
+      {% if p.estoque > 0 %}
+        <div class="estoque">{{ p.estoque }} em estoque</div>
+        <label for="qtd_{{ p.sku }}">Quantidade</label>
+        <input id="qtd_{{ p.sku }}" type="number" name="qtd_{{ p.sku }}" min="0" max="{{ p.estoque }}"
+               value="{{ form.get('qtd_' ~ p.sku, 0) if form else 0 }}">
+      {% else %}
+        <div class="estoque esgotado">Esgotado</div>
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="cartao checkout">
+    <h2 style="margin:0">Seus dados</h2>
+    <div class="linha">
+      <div><label for="nome">Nome</label>
+        <input id="nome" name="nome" required minlength="2" value="{{ form.get('nome', '') if form else '' }}"></div>
+      <div><label for="email">E-mail</label>
+        <input id="email" name="email" type="email" value="{{ form.get('email', '') if form else '' }}"></div>
+      <div><label for="documento">CPF (opcional)</label>
+        <input id="documento" name="documento" inputmode="numeric" placeholder="Só números"
+               value="{{ form.get('documento', '') if form else '' }}"></div>
+    </div>
+    <button type="submit">Finalizar pedido</button>
+  </div>
+</form>
+{% endblock %}

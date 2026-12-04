@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}Loja Exemplo{% endblock %}</title>
+<style>
+  :root {
+    --fundo: #f6f5f2; --cartao: #ffffff; --texto: #1d1d1f; --suave: #6b6b70;
+    --linha: #e4e2dd; --marca: #1f6f5c; --marca-escura: #175646; --erro: #b3261e; --ok: #1f6f5c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--fundo); color: var(--texto); }
+  header { background: var(--cartao); border-bottom: 1px solid var(--linha); }
+  .topo { max-width: 960px; margin: 0 auto; padding: 16px 20px; display: flex;
+          justify-content: space-between; align-items: baseline; }
+  .logo { font-weight: 700; font-size: 20px; color: var(--marca); text-decoration: none; white-space: nowrap; }
+  .aviso { color: var(--suave); font-size: 13px; }
+  main { max-width: 960px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--suave); margin: 0 0 24px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+  .cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 12px; padding: 18px; }
+  .produto h2 { font-size: 17px; margin: 0 0 6px; }
+  .sku { font-size: 12px; color: var(--suave); letter-spacing: .03em; }
+  .preco { font-size: 22px; font-weight: 700; margin: 10px 0 2px; }
+  .estoque { font-size: 13px; color: var(--suave); }
+  .esgotado { color: var(--erro); font-weight: 600; }
+  label { display: block; font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+  input { width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--linha);
+          border-radius: 8px; background: #fff; }
+  input:focus { outline: 2px solid var(--marca); outline-offset: 1px; border-color: transparent; }
+  input[type=number] { width: 90px; }
+  .linha { display: flex; gap: 16px; flex-wrap: wrap; }
+  .linha > div { flex: 1 1 220px; }
+  .checkout { margin-top: 24px; }
+  button { margin-top: 18px; background: var(--marca); color: #fff; border: 0; border-radius: 8px;
+           padding: 12px 22px; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--marca-escura); }
+  .alerta { border-radius: 8px; padding: 12px 14px; margin-bottom: 20px; }
+  .alerta.erro { background: #fbe9e7; color: var(--erro); }
+  .alerta.ok { background: #e6f2ee; color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--linha); }
+  th { font-size: 13px; color: var(--suave); font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  .selo { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; }
+  .selo.enviado { background: #e6f2ee; color: var(--ok); }
+  .selo.pendente, .selo.falha_envio { background: #fbe9e7; color: var(--erro); }
+  tfoot th { font-size: 16px; color: var(--texto); font-weight: 700; border-bottom: 0; }
+  a { color: var(--marca); }
+  @media (max-width: 560px) {
+    .topo { flex-direction: column; gap: 2px; }
+    h1 { font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<header><div class="topo">
+  <a class="logo" href="/">Loja Exemplo</a>
+  <span class="aviso">Loja de demonstração — nenhum pagamento é cobrado</span>
+</div></header>
+<main>{% block conteudo %}{% endblock %}</main>
+</body>
+</html>
