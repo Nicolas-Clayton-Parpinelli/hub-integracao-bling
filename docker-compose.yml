@@ -50,5 +50,26 @@ services:
       timeout: 3s
       retries: 10
 
+  # Loja mínima: o canal de venda. Fica de pé depois do hub (que roda as migrações).
+  loja:
+    build: .
+    command: ["uvicorn", "app.loja.main:app", "--host", "0.0.0.0", "--port", "8002"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://hub:hub@db:5432/hub
+      HUB_WEBHOOK_URL: http://api:8000/webhooks/loja/pedidos
+    ports:
+      - "8002:8002"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
