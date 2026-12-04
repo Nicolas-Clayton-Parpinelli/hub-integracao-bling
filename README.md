@@ -3,14 +3,14 @@
 Serviço em Python que sincroniza pedidos, estoque e preços entre uma loja virtual e o ERP Bling (API v3).
 O foco é confiabilidade: não perder pedido, não duplicar pedido e se recuperar sozinho quando a API cai.
 
-> **Status:** etapa 1 de 10 — esqueleto (API, banco, Docker, CI). As funcionalidades entram nas próximas etapas.
+> **Status:** etapa 2 de 10 — conexão OAuth2 com o Bling real e gravação de respostas da API. O Bling falso entra a seguir.
 
 ## Por que um "Bling falso"?
 
 O Bling é um ERP pago. Para o projeto funcionar sem custo e ser testável de ponta a ponta, ele roda contra um
 **simulador da API v3** (mesmos formatos, OAuth2, webhooks e erros como 429 e 500). O código fala com uma interface
 `ErpClient`, e trocar o simulador pelo Bling real é mudar a variável `ERP_BACKEND`. Integrações sérias usam
-simuladores assim para testes; o motivo está registrado em `docs/adr/`.
+simuladores assim para testes; o motivo está em [`docs/adr/0001`](docs/adr/0001-bling-falso-e-adaptador.md).
 
 ## Stack
 
@@ -36,6 +36,28 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
+## Conectar ao Bling real
+
+1. Crie um aplicativo **privado** no Bling (Central de Extensões → Área do integrador) com o link de
+   redirecionamento `http://localhost:8000/bling/callback`.
+2. No `.env`, preencha `BLING_CLIENT_ID`, `BLING_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` e
+   `ERP_BACKEND=real`.
+3. Suba a aplicação e abra `http://localhost:8000/bling/login`. Depois de autorizar, `/bling/status`
+   mostra a conexão.
+
+**Segurança dos tokens:** ficam no PostgreSQL criptografados (Fernet); o `state` do OAuth2 é de uso
+único e vence em 10 minutos (proteção contra CSRF); a renovação trava a linha do token
+(`SELECT … FOR UPDATE`) para dois processos não gastarem o mesmo refresh token, já que o Bling
+bloqueia o IP após 20 pedidos de token em 1 minuto.
+
+### Gravar respostas reais (anonimizadas)
+
+```bash
+docker compose run --rm -v ./tests/fixtures/bling:/app/tests/fixtures/bling api python -m scripts.gravar_respostas
+```
+
+Nomes, documentos, e-mails, telefones e endereços viram `<anonimizado>`. Revise antes de commitar.
+
 ## Testes
 
 ```bash
@@ -51,11 +73,14 @@ O CI roda lint, migrações e testes contra um PostgreSQL real, e também sobe o
 | Método | Rota | O que faz |
 |---|---|---|
 | GET | `/health` | `200` se o banco responde; `503` se não responde |
+| GET | `/bling/login` | Redireciona para a autorização do Bling |
+| GET | `/bling/callback` | Recebe o code, valida o state e guarda os tokens |
+| GET | `/bling/status` | Diz se está conectado e quando o token vence (nunca mostra o token) |
 
 ## Roteiro
 
-1. ~~Esqueleto: Docker Compose, CI, primeiro teste~~
-2. Bling falso (produtos, pedidos, estoque, OAuth2, erros configuráveis)
+1. Esqueleto: Docker Compose, CI, primeiro teste ✔
+2. Conexão com o Bling real (OAuth2) ✔ · Bling falso (produtos, pedidos, estoque, erros configuráveis)
 3. Loja mínima e criação de pedido
 4. Fila de tarefas no PostgreSQL, novas tentativas e fila de mortos (DLQ)
 5. Idempotência dos webhooks
