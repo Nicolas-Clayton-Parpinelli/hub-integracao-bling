@@ -1,0 +1,106 @@
+"""Grava respostas reais da API v3 do Bling, anonimizadas, em tests/fixtures/bling.
+
+Uso (com o Bling já conectado em /bling/login):
+    python -m scripts.gravar_respostas
+
+Faz cerca de 10 requisições, respeitando o limite de 3 por segundo.
+NÃO provoca erro 429 de propósito: o Bling pode bloquear o IP.
+Revise os arquivos gerados antes de subir para o GitHub.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import httpx2
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_engine
+from app.erp import bling_oauth
+from app.erp.base import ErpError, ErpRequestError
+from app.erp.bling_client import BlingClient
+
+DESTINO = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "bling"
+OCULTO = "<anonimizado>"
+
+# Campos que podem identificar pessoas ou empresas. Dentro deles, todo texto é trocado.
+SENSIVEIS = {
+    "nome", "fantasia", "email", "emailNotaFiscal", "telefone", "celular", "fone",
+    "numeroDocumento", "cpf", "cnpj", "ie", "rg", "inscricaoEstadual", "endereco",
+    "enderecoGeral", "enderecoEntrega", "etiqueta", "cep", "bairro", "municipio",
+    "complemento", "descricaoCurta", "descricaoComplementar", "observacoes",
+    "observacoesInternas", "imagemURL", "link", "url", "codigoRastreamento",
+}  # fmt: skip
+
+
+def anonimizar(valor, sensivel: bool = False):
+    if isinstance(valor, dict):
+        return {k: anonimizar(v, sensivel or k in SENSIVEIS) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [anonimizar(v, sensivel) for v in valor]
+    if sensivel and isinstance(valor, str) and valor:
+        return OCULTO
+    return valor
+
+
+def salvar(nome: str, dados) -> None:
+    arquivo = DESTINO / nome
+    arquivo.write_text(
+        json.dumps(anonimizar(dados), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"  gravado: {arquivo.relative_to(DESTINO.parent.parent.parent)}")
+
+
+def gravar(cliente: BlingClient, nome: str, caminho: str, params=None):
+    try:
+        dados = cliente.get_bruto(caminho, params)
+    except ErpRequestError as exc:
+        dados = exc.body
+    salvar(nome, dados)
+    return dados
+
+
+def main() -> int:
+    DESTINO.mkdir(parents=True, exist_ok=True)
+    with Session(get_engine()) as session:
+        cliente = BlingClient(
+            lambda forcar: bling_oauth.token_valido(session, forcar_refresh=forcar)
+        )
+        try:
+            produtos = gravar(cliente, "produtos.json", "/produtos", {"limite": 5})
+            ids = [p["id"] for p in produtos.get("data", [])]
+            if ids:
+                gravar(cliente, "produto_detalhe.json", f"/produtos/{ids[0]}")
+                gravar(
+                    cliente,
+                    "estoques_saldos.json",
+                    "/estoques/saldos",
+                    [("idsProdutos[]", str(i)) for i in ids],
+                )
+            else:
+                print("  aviso: nenhum produto na conta. Cadastre 2 ou 3 no Bling e rode de novo.")
+            gravar(cliente, "depositos.json", "/depositos")
+            pedidos = gravar(cliente, "pedidos_vendas.json", "/pedidos/vendas", {"limite": 3})
+            if pedidos.get("data"):
+                pid = pedidos["data"][0]["id"]
+                gravar(cliente, "pedido_venda_detalhe.json", f"/pedidos/vendas/{pid}")
+            gravar(cliente, "contatos.json", "/contatos", {"limite": 2})
+            gravar(cliente, "erro_404.json", "/produtos/1")
+        except ErpError as exc:
+            print(f"ERRO: {exc}", file=sys.stderr)
+            return 1
+
+    # 401: token inventado, chamada direta (sem renovar).
+    resp = httpx2.get(
+        f"{get_settings().bling_api_url}/produtos",
+        headers={"Authorization": "Bearer token-invalido", "enable-jwt": "1"},
+        timeout=20,
+    )
+    salvar("erro_401.json", {"status": resp.status_code, "corpo": resp.json()})
+    print("Pronto. Revise os arquivos antes de commitar.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
