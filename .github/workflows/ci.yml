@@ -44,6 +44,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Cria o .env do CI (chave de criptografia só deste teste)
+        run: |
+          KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          echo "TOKEN_ENCRYPTION_KEY=$KEY" > .env
       - name: Sobe o compose (hub + Bling falso + Postgres)
         run: |
           docker compose up -d --build --wait
