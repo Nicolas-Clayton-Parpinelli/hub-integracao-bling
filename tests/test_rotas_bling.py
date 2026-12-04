@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 
+from app.config import get_settings
 from app.erp import bling_oauth, token_store
 from app.main import app
 
@@ -23,7 +24,7 @@ def test_callback_com_state_falso_e_recusado(session):
 def test_callback_completo_conecta(session, monkeypatch):
     def troca_falsa(sess, code, transport=None):
         t = token_store.Tokens("a", "r", datetime.now(UTC) + timedelta(hours=6))
-        token_store.salvar(sess, bling_oauth.PROVIDER, t)
+        token_store.salvar(sess, bling_oauth.provider(), t)
         return t
 
     monkeypatch.setattr(bling_oauth, "trocar_code", troca_falsa)
@@ -38,3 +39,22 @@ def test_callback_completo_conecta(session, monkeypatch):
 
 def test_status_sem_conexao(session):
     assert client.get("/bling/status").json() == {"conectado": False}
+
+
+def test_login_sem_chave_de_criptografia_falha_antes_de_ir_ao_bling(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "token_encryption_key", "")
+    resp = client.get("/bling/login")
+    assert resp.status_code == 500
+    assert "TOKEN_ENCRYPTION_KEY" in resp.json()["detail"]
+
+
+def test_login_com_chave_invalida_explica_o_problema(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "token_encryption_key", "isto-nao-e-uma-chave")
+    resp = client.get("/bling/login")
+    assert resp.status_code == 500
+    assert "inválida" in resp.json()["detail"]
+
+
+def test_login_sem_client_id_falha_antes_de_ir_ao_bling(session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "bling_client_id", "")
+    assert client.get("/bling/login").status_code == 500

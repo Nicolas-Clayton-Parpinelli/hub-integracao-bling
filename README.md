@@ -3,7 +3,7 @@
 Serviço em Python que sincroniza pedidos, estoque e preços entre uma loja virtual e o ERP Bling (API v3).
 O foco é confiabilidade: não perder pedido, não duplicar pedido e se recuperar sozinho quando a API cai.
 
-> **Status:** etapa 2 de 10 — conexão OAuth2 com o Bling real e gravação de respostas da API. O Bling falso entra a seguir.
+> **Status:** etapa 2 de 10 concluída — conexão OAuth2 com o Bling real e Bling falso para desenvolvimento, testes e demonstração.
 
 ## Por que um "Bling falso"?
 
@@ -36,6 +36,33 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
+## Bling falso
+
+Sobe junto com `docker compose up` em `http://localhost:8001` e imita a API v3:
+
+- OAuth2 com tela de autorizar, `code` de uso único que vence em 30 s e refresh token trocado a cada uso;
+- produtos, saldos e lançamentos de estoque (`B`, `E`, `S`), depósitos, contatos e pedidos de venda
+  (o pedido baixa o estoque);
+- erros no mesmo formato do Bling (`{"error": {"type", "message", "description", "fields"}}`);
+- limite real de **3 requisições por segundo** por token (acima disso, 429).
+
+Com `ERP_BACKEND=mock` (o padrão), o hub usa **o mesmo adaptador** do Bling real; só os endereços
+mudam. Para conectar: abra `http://localhost:8000/bling/login` e clique em **Autorizar**.
+
+### Modo caos
+
+```bash
+# 30% das respostas com 429, 10% com 500 e 2 s de lentidão
+curl -X POST localhost:8001/_caos -H "Content-Type: application/json" \
+     -d '{"taxa_429": 0.3, "taxa_500": 0.1, "latencia_ms": 2000}'
+
+# Ou uma sequência exata: a próxima dá 500, a seguinte 429, depois volta ao normal
+curl -X POST localhost:8001/_caos -H "Content-Type: application/json" -d '{"proximas": [500, 429]}'
+
+curl -X DELETE localhost:8001/_caos   # desliga
+curl -X POST localhost:8001/_reset    # volta aos dados iniciais
+```
+
 ## Conectar ao Bling real
 
 1. Crie um aplicativo **privado** no Bling (Central de Extensões → Área do integrador) com o link de
@@ -65,8 +92,11 @@ pytest -v
 ruff check . && ruff format --check .
 ```
 
-O CI roda lint, migrações e testes contra um PostgreSQL real, e também sobe o `docker compose` e consulta o
-`/health`.
+O CI roda lint, migrações e testes contra um PostgreSQL real. Depois sobe o `docker compose`
+(hub + Bling falso + Postgres) e faz um login OAuth2 de ponta a ponta (`scripts/e2e_compose.sh`).
+
+Os **testes de contrato** (`tests/test_contrato_mock.py`) rodam o adaptador do Bling real contra o
+Bling falso e conferem se o falso devolve todos os campos das respostas gravadas da API real.
 
 ## Endpoints
 
@@ -80,7 +110,7 @@ O CI roda lint, migrações e testes contra um PostgreSQL real, e também sobe o
 ## Roteiro
 
 1. Esqueleto: Docker Compose, CI, primeiro teste ✔
-2. Conexão com o Bling real (OAuth2) ✔ · Bling falso (produtos, pedidos, estoque, erros configuráveis)
+2. Conexão com o Bling real (OAuth2) e Bling falso com modo caos ✔
 3. Loja mínima e criação de pedido
 4. Fila de tarefas no PostgreSQL, novas tentativas e fila de mortos (DLQ)
 5. Idempotência dos webhooks

@@ -1,0 +1,114 @@
+"""O adaptador real (BlingClient + OAuth2) contra o Bling falso.
+
+Se estes testes passam, o hub funciona com ERP_BACKEND=mock exatamente pelo mesmo
+código que usa com o Bling de verdade. O teste de formato compara o Bling falso com
+as respostas gravadas da API real (tests/fixtures/bling).
+"""
+
+import json
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
+from app.erp import bling_oauth
+from app.erp.base import ErpRateLimited, ErpUnavailable
+from app.erp.bling_client import BlingClient
+from app.mock_bling import main as mock
+from app.mock_bling.estado import Estado
+
+FIXTURES = Path(__file__).parent / "fixtures" / "bling"
+
+
+@pytest.fixture
+def ambiente(session, monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "erp_backend", "mock")
+    monkeypatch.setattr(s, "mock_bling_url_interna", "http://testserver")
+    mock.app.state.estado = Estado(semente=1)
+    navegador = TestClient(mock.app, follow_redirects=False)
+    transporte = navegador._transport
+
+    # Login: o hub gera a URL, o "navegador" aprova no Bling falso, o hub troca o code.
+    url = bling_oauth.url_de_autorizacao(session)
+    assert url.startswith("http://localhost:8001/Api/v3/oauth/authorize")
+    state = parse_qs(urlparse(url).query)["state"][0]
+    volta = navegador.post("/Api/v3/oauth/authorize/aprovar", data={"state": state})
+    code = parse_qs(urlparse(volta.headers["location"]).query)["code"][0]
+    assert bling_oauth.consumir_state(session, state)
+    bling_oauth.trocar_code(session, code, transport=transporte)
+    session.commit()
+
+    cliente = BlingClient(
+        lambda forcar: bling_oauth.token_valido(session, transporte, forcar_refresh=forcar),
+        transport=transporte,
+    )
+    return cliente, mock.app.state.estado
+
+
+def test_tokens_do_mock_ficam_separados_dos_reais(ambiente, session):
+    assert bling_oauth.provider() == "bling-falso"
+
+
+def test_leituras_pelo_adaptador_real(ambiente):
+    cliente, est = ambiente
+    produtos = cliente.listar_produtos()
+    assert {p.codigo for p in produtos} >= {"CAM-P-AZ", "CANECA-01"}
+    saldos = {s.produto_id: s.saldo_fisico for s in cliente.obter_saldos([p.id for p in produtos])}
+    assert saldos[produtos[0].id] == 12
+    assert cliente.listar_depositos()[0].padrao is True
+
+
+def test_limitador_do_cliente_evita_429_do_mock(ambiente):
+    cliente, _ = ambiente
+    for _ in range(7):  # mais de 2 segundos de chamadas seguidas
+        cliente.listar_depositos()
+
+
+def test_token_vencido_e_renovado_sem_o_hub_perceber(ambiente, session):
+    cliente, est = ambiente
+    est.access.clear()  # o Bling "esqueceu" os tokens de acesso: próxima chamada dá 401
+    assert cliente.listar_depositos()  # 401 -> refresh -> repete -> 200
+
+
+def test_falhas_do_modo_caos_viram_erros_tipados(ambiente):
+    cliente, est = ambiente
+    est.caos.proximas.extend([429, 503])
+    with pytest.raises(ErpRateLimited):
+        cliente.listar_depositos()
+    with pytest.raises(ErpUnavailable):
+        cliente.listar_depositos()
+
+
+def _chaves(dados) -> set:
+    item = dados["data"][0] if isinstance(dados.get("data"), list) else dados.get("data", dados)
+    return set(item)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "caminho"),
+    [
+        ("produtos.json", "/produtos"),
+        ("depositos.json", "/depositos"),
+        ("estoques_saldos.json", "/estoques/saldos"),
+    ],
+)
+def test_mock_tem_os_campos_das_respostas_gravadas(ambiente, fixture, caminho):
+    cliente, est = ambiente
+    params = [("idsProdutos[]", str(i)) for i in est.produtos] if "saldos" in caminho else None
+    gravado = json.loads((FIXTURES / fixture).read_text(encoding="utf-8"))
+    falso = cliente.get_bruto(caminho, params)
+    faltando = _chaves(gravado) - _chaves(falso)
+    assert not faltando, f"O Bling falso não devolve {sorted(faltando)} em {caminho}"
+
+
+def test_erro_404_tem_o_formato_gravado(ambiente):
+    cliente, _ = ambiente
+    gravado = json.loads((FIXTURES / "erro_404.json").read_text(encoding="utf-8"))
+    from app.erp.base import ErpRequestError
+
+    with pytest.raises(ErpRequestError) as exc:
+        cliente.get_bruto("/produtos/1")
+    assert set(exc.value.body["error"]) >= set(gravado["error"])

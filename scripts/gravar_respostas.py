@@ -93,7 +93,7 @@ def main() -> int:
 
     # 401: token inventado, chamada direta (sem renovar).
     resp = httpx2.get(
-        f"{get_settings().bling_api_url}/produtos",
+        f"{get_settings().erp().api_url}/produtos",
         headers={"Authorization": "Bearer token-invalido", "enable-jwt": "1"},
         timeout=20,
     )

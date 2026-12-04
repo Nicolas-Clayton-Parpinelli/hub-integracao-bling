@@ -29,8 +29,17 @@ class Tokens:
 def _fernet() -> Fernet:
     key = get_settings().token_encryption_key
     if not key:
-        raise ErpAuthError("TOKEN_ENCRYPTION_KEY não configurada")
-    return Fernet(key.encode())
+        raise ErpAuthError("TOKEN_ENCRYPTION_KEY não configurada (veja o .env.example)")
+    try:
+        return Fernet(key.encode())
+    except ValueError as exc:
+        raise ErpAuthError(
+            "TOKEN_ENCRYPTION_KEY inválida: gere com o comando do .env.example"
+        ) from exc
+
+
+def validar_chave() -> None:
+    _fernet()
 
 
 def salvar(session: Session, provider: str, tokens: Tokens) -> None:

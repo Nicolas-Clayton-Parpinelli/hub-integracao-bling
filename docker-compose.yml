@@ -15,6 +15,18 @@ services:
       timeout: 3s
       retries: 10
 
+  # Simulador da API v3 do Bling. Usado quando ERP_BACKEND=mock (o padrão).
+  bling-falso:
+    build: .
+    command: ["uvicorn", "app.mock_bling.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build: .
     env_file:
@@ -23,10 +35,14 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://hub:hub@db:5432/hub
       ERP_BACKEND: ${ERP_BACKEND:-mock}
+      MOCK_BLING_URL_INTERNA: http://bling-falso:8001
+      MOCK_BLING_URL_PUBLICA: http://localhost:8001
     ports:
       - "8000:8000"
     depends_on:
       db:
+        condition: service_healthy
+      bling-falso:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

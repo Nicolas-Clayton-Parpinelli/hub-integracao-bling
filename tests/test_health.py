@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app import db
+from app.config import get_settings
 from app.main import app
 
 client = TestClient(app)
@@ -19,7 +20,7 @@ def test_health_503_quando_banco_cai(monkeypatch):
     assert resp.json() == {
         "status": "degraded",
         "database": "unreachable",
-        "erp_backend": "mock",
+        "erp_backend": get_settings().erp_backend,
     }
 
 

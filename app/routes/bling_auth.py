@@ -16,7 +16,10 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 @router.get("/login")
 def login(session: SessionDep):
-    url = bling_oauth.url_de_autorizacao(session)
+    try:
+        url = bling_oauth.url_de_autorizacao(session)
+    except ErpError as exc:
+        raise HTTPException(500, f"Configuração incompleta: {exc}") from exc
     session.commit()
     return RedirectResponse(url, status_code=302)
 
@@ -52,7 +55,7 @@ def callback(
 def status(session: SessionDep):
     """Mostra se há conexão. Nunca devolve o token."""
     try:
-        tokens = token_store.carregar(session, bling_oauth.PROVIDER)
+        tokens = token_store.carregar(session, bling_oauth.provider())
     except ErpError as exc:
         return {"conectado": False, "erro": str(exc)}
     if tokens is None:
