@@ -26,3 +26,11 @@ def database_is_up() -> bool:
         return True
     except Exception:
         return False
+
+
+def get_session():
+    """Dependência do FastAPI: abre uma sessão por requisição."""
+    from sqlalchemy.orm import Session
+
+    with Session(get_engine()) as session:
+        yield session
