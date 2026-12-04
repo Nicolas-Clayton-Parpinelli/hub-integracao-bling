@@ -25,6 +25,22 @@ class SaldoEstoque:
 
 
 @dataclass(frozen=True)
+class Cliente:
+    nome: str
+    email: str = ""
+    documento: str = ""  # CPF só com números; vazio se a loja não pediu
+
+
+@dataclass(frozen=True)
+class ItemPedido:
+    produto_id: int
+    codigo: str
+    descricao: str
+    quantidade: Decimal
+    valor: Decimal
+
+
+@dataclass(frozen=True)
 class Deposito:
     id: int
     descricao: str
@@ -65,3 +81,14 @@ class ErpClient(ABC):
 
     @abstractmethod
     def listar_depositos(self) -> list[Deposito]: ...
+
+    @abstractmethod
+    def buscar_produto_por_codigo(self, codigo: str) -> Produto | None: ...
+
+    @abstractmethod
+    def criar_contato(self, cliente: Cliente) -> int: ...
+
+    @abstractmethod
+    def criar_pedido_venda(
+        self, contato_id: int, itens: list[ItemPedido], numero_loja: str, data: str
+    ) -> int: ...

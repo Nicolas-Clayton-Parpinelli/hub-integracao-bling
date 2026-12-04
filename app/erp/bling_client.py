@@ -14,12 +14,14 @@ import httpx2
 
 from app.config import get_settings
 from app.erp.base import (
+    Cliente,
     Deposito,
     ErpAuthError,
     ErpClient,
     ErpRateLimited,
     ErpRequestError,
     ErpUnavailable,
+    ItemPedido,
     Produto,
     SaldoEstoque,
 )
@@ -142,3 +144,46 @@ class BlingClient(ErpClient):
             )
             for d in dados.get("data", [])
         ]
+
+    def buscar_produto_por_codigo(self, codigo: str) -> Produto | None:
+        """Percorre o catálogo procurando o SKU. O hub guarda o resultado em cache,
+        então isto roda uma vez por SKU, não uma vez por pedido."""
+        pagina = 1
+        while True:
+            produtos = self.listar_produtos(pagina=pagina, limite=100)
+            for p in produtos:
+                if p.codigo == codigo:
+                    return p
+            if len(produtos) < 100:
+                return None
+            pagina += 1
+
+    # --- escrita -------------------------------------------------------------
+
+    def criar_contato(self, cliente: Cliente) -> int:
+        corpo = {"nome": cliente.nome, "tipo": "F", "situacao": "A"}
+        if cliente.documento:
+            corpo["numeroDocumento"] = cliente.documento
+        if cliente.email:
+            corpo["email"] = cliente.email
+        return int(self._requisitar("POST", "/contatos", json=corpo)["data"]["id"])
+
+    def criar_pedido_venda(
+        self, contato_id: int, itens: list[ItemPedido], numero_loja: str, data: str
+    ) -> int:
+        corpo = {
+            "contato": {"id": contato_id},
+            "data": data,
+            "numeroLoja": numero_loja,
+            "itens": [
+                {
+                    "produto": {"id": i.produto_id},
+                    "codigo": i.codigo,
+                    "descricao": i.descricao,
+                    "quantidade": float(i.quantidade),
+                    "valor": float(i.valor),
+                }
+                for i in itens
+            ],
+        }
+        return int(self._requisitar("POST", "/pedidos/vendas", json=corpo)["data"]["id"])

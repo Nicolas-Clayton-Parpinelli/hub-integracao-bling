@@ -290,6 +290,26 @@ def contatos(est: Autorizado, pagina: int = 1, limite: int = 100):
         return {"data": _pagina(list(est.contatos.values()), pagina, limite)}
 
 
+class ContatoIn(BaseModel):
+    nome: str = Field(min_length=1)
+    tipo: str = "F"
+    situacao: str = "A"
+    numeroDocumento: str = ""
+    email: str = ""
+
+
+@api.post("/contatos", status_code=201)
+def criar_contato(est: Autorizado, dados: ContatoIn):
+    doc = dados.numeroDocumento
+    if doc and (not doc.isdigit() or len(doc) not in (11, 14)):
+        return _validacao(
+            "Não foi possível salvar o contato",
+            [{"code": 7, "msg": "CPF/CNPJ inválido", "element": "numeroDocumento"}],
+        )
+    with est.trava:
+        return {"data": {"id": est.criar_contato(dados.model_dump())}}
+
+
 @api.get("/pedidos/vendas")
 def listar_pedidos(est: Autorizado, pagina: int = 1, limite: int = 100):
     with est.trava:
