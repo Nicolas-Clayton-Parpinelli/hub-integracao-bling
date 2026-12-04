@@ -3,10 +3,12 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.db import database_is_up
+from app.logs import silenciar_health
 from app.routes import bling_auth
 
 app = FastAPI(title="Hub de integração Bling", version="0.2.0")
 app.include_router(bling_auth.router)
+silenciar_health()
 
 
 @app.get("/health")

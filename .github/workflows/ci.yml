@@ -44,10 +44,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Sobe o compose e testa o /health
+      - name: Sobe o compose (hub + Bling falso + Postgres)
         run: |
           docker compose up -d --build --wait
-          curl --fail --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+          curl --fail http://localhost:8000/health
+          curl --fail http://localhost:8001/health
+      - name: Login OAuth2 de ponta a ponta no Bling falso
+        run: ./scripts/e2e_compose.sh
       - name: Logs se falhar
         if: failure()
         run: docker compose logs
