@@ -1,0 +1,262 @@
+"""Estado em memória do Bling falso.
+
+Fica tudo em memória de propósito: o simulador precisa ser rápido, descartável e
+voltar ao estado inicial com um POST /_reset. Quem guarda dados de verdade é o hub.
+"""
+
+import itertools
+import random
+import secrets
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+CODE_VALIDADE_S = 30  # igual ao Bling: o code precisa ser trocado em 30 segundos
+REFRESH_VALIDADE_S = 30 * 24 * 3600
+
+
+@dataclass
+class Caos:
+    """Falhas de propósito, para testar a recuperação do hub."""
+
+    taxa_429: float = 0.0
+    taxa_500: float = 0.0
+    latencia_ms: int = 0
+    # Fila de status forçados: cada requisição consome um. Útil para testes e demonstração.
+    proximas: deque = field(default_factory=deque)
+
+    def como_dict(self) -> dict:
+        return {
+            "taxa_429": self.taxa_429,
+            "taxa_500": self.taxa_500,
+            "latencia_ms": self.latencia_ms,
+            "proximas": list(self.proximas),
+        }
+
+
+class Estado:
+    def __init__(
+        self, *, limite_por_segundo: int = 3, access_validade_s: int = 21600, semente=None
+    ):
+        self.trava = threading.RLock()
+        self.limite_por_segundo = limite_por_segundo
+        self.access_validade_s = access_validade_s
+        self.sorteio = random.Random(semente)
+        self.relogio = time.monotonic
+        self._ids = itertools.count(17000000001)
+        self.caos = Caos()
+        self.codes: dict[str, dict] = {}
+        self.access: dict[str, float] = {}
+        self.refresh: dict[str, float] = {}
+        self.janelas: dict[str, deque] = {}
+        self.produtos: dict[int, dict] = {}
+        self.depositos: dict[int, dict] = {}
+        self.saldos: dict[tuple[int, int], Decimal] = {}
+        self.contatos: dict[int, dict] = {}
+        self.pedidos: dict[int, dict] = {}
+        self.movimentos: list[dict] = []
+        self._semear()
+
+    def novo_id(self) -> int:
+        return next(self._ids)
+
+    # --- dados iniciais ---------------------------------------------------------
+
+    def _semear(self) -> None:
+        dep = self.novo_id()
+        self.depositos[dep] = {
+            "id": dep,
+            "descricao": "Geral",
+            "situacao": 1,
+            "padrao": True,
+            "desconsiderarSaldo": False,
+        }
+        for codigo, nome, preco, qtd in [
+            ("CAM-P-AZ", "Camiseta básica azul P", "49.90", 12),
+            ("CAM-M-AZ", "Camiseta básica azul M", "49.90", 8),
+            ("CANECA-01", "Caneca de cerâmica 300 ml", "34.50", 25),
+            ("BONE-PRT", "Boné preto aba curva", "59.00", 0),
+        ]:
+            pid = self.criar_produto(
+                {
+                    "nome": nome,
+                    "codigo": codigo,
+                    "preco": float(preco),
+                    "tipo": "P",
+                    "situacao": "A",
+                    "formato": "S",
+                }
+            )
+            self.saldos[(pid, dep)] = Decimal(qtd)
+        cid = self.novo_id()
+        self.contatos[cid] = {
+            "id": cid,
+            "nome": "Cliente da loja virtual",
+            "codigo": "",
+            "situacao": "A",
+            "numeroDocumento": "",
+            "telefone": "",
+            "celular": "",
+            "tipoPessoa": "F",
+        }
+
+    @property
+    def deposito_padrao(self) -> int:
+        return next(d["id"] for d in self.depositos.values() if d["padrao"])
+
+    # --- OAuth2 -----------------------------------------------------------------
+
+    def emitir_code(self) -> str:
+        code = secrets.token_hex(20)
+        self.codes[code] = {"expira": self.relogio() + CODE_VALIDADE_S}
+        return code
+
+    def consumir_code(self, code: str) -> bool:
+        dados = self.codes.pop(code, None)  # pop: uso único
+        return bool(dados) and dados["expira"] >= self.relogio()
+
+    def emitir_tokens(self) -> dict:
+        access, refresh = secrets.token_hex(20), secrets.token_hex(20)
+        agora = self.relogio()
+        self.access[access] = agora + self.access_validade_s
+        self.refresh[refresh] = agora + REFRESH_VALIDADE_S
+        return {
+            "access_token": access,
+            "expires_in": self.access_validade_s,
+            "token_type": "Bearer",
+            "scope": "98309 318257570",
+            "refresh_token": refresh,
+        }
+
+    def trocar_refresh(self, refresh: str) -> dict | None:
+        """Como no Bling, o refresh token é trocado a cada uso: o antigo deixa de valer."""
+        expira = self.refresh.pop(refresh, None)
+        if expira is None or expira < self.relogio():
+            return None
+        return self.emitir_tokens()
+
+    def token_valido(self, access: str) -> bool:
+        expira = self.access.get(access)
+        return expira is not None and expira >= self.relogio()
+
+    def dentro_do_limite(self, access: str) -> bool:
+        """Janela deslizante de 1 segundo por token."""
+        agora = self.relogio()
+        janela = self.janelas.setdefault(access, deque())
+        while janela and agora - janela[0] >= 1.0:
+            janela.popleft()
+        if len(janela) >= self.limite_por_segundo:
+            return False
+        janela.append(agora)
+        return True
+
+    # --- caos -------------------------------------------------------------------
+
+    def sortear_falha(self) -> int | None:
+        if self.caos.proximas:
+            status = self.caos.proximas.popleft()
+            return None if status == 200 else status
+        r = self.sorteio.random()
+        if r < self.caos.taxa_429:
+            return 429
+        if r < self.caos.taxa_429 + self.caos.taxa_500:
+            return 500
+        return None
+
+    # --- negócio ----------------------------------------------------------------
+
+    def criar_produto(self, dados: dict) -> int:
+        pid = self.novo_id()
+        self.produtos[pid] = {
+            "id": pid,
+            "idProdutoPai": 0,
+            "nome": dados["nome"],
+            "codigo": dados.get("codigo", ""),
+            "preco": float(dados.get("preco", 0)),
+            "tipo": dados.get("tipo", "P"),
+            "situacao": dados.get("situacao", "A"),
+            "formato": dados.get("formato", "S"),
+            "descricaoCurta": dados.get("descricaoCurta", ""),
+            "imagemURL": "",
+        }
+        return pid
+
+    def saldo_total(self, pid: int) -> Decimal:
+        return sum((q for (p, _), q in self.saldos.items() if p == pid), Decimal(0))
+
+    def produto_com_estoque(self, pid: int) -> dict:
+        p = dict(self.produtos[pid])
+        p["estoque"] = {"saldoVirtualTotal": float(self.saldo_total(pid))}
+        return p
+
+    def lancar_estoque(
+        self, pid: int, dep: int, operacao: str, quantidade: Decimal, obs: str
+    ) -> int:
+        atual = self.saldos.get((pid, dep), Decimal(0))
+        if operacao == "B":  # balanço: define o saldo
+            novo = quantidade
+        elif operacao == "E":
+            novo = atual + quantidade
+        else:  # "S"
+            novo = atual - quantidade
+        self.saldos[(pid, dep)] = novo
+        mid = self.novo_id()
+        self.movimentos.append(
+            {
+                "id": mid,
+                "produto": pid,
+                "deposito": dep,
+                "operacao": operacao,
+                "quantidade": float(quantidade),
+                "observacoes": obs,
+            }
+        )
+        return mid
+
+    def criar_pedido(self, dados: dict) -> int:
+        pid = self.novo_id()
+        itens = dados["itens"]
+        total = sum(Decimal(str(i["valor"])) * Decimal(str(i["quantidade"])) for i in itens)
+        contato = self.contatos[dados["contato"]["id"]]
+        numero = len(self.pedidos) + 1
+        self.pedidos[pid] = {
+            "id": pid,
+            "numero": numero,
+            "numeroLoja": dados.get("numeroLoja", ""),
+            "data": dados.get("data") or date.today().isoformat(),
+            "dataSaida": dados.get("dataSaida") or date.today().isoformat(),
+            "dataPrevista": dados.get("dataPrevista") or date.today().isoformat(),
+            "totalProdutos": float(total),
+            "total": float(total),
+            "contato": {
+                "id": contato["id"],
+                "nome": contato["nome"],
+                "tipoPessoa": contato["tipoPessoa"],
+                "numeroDocumento": contato["numeroDocumento"],
+            },
+            "situacao": {"id": 6, "valor": 0},  # 6 = "Em aberto"
+            "loja": {"id": dados.get("loja", {}).get("id", 0)},
+            "itens": [
+                {
+                    "id": self.novo_id(),
+                    "codigo": self.produtos[i["produto"]["id"]]["codigo"],
+                    "quantidade": float(i["quantidade"]),
+                    "valor": float(i["valor"]),
+                    "produto": {"id": i["produto"]["id"]},
+                }
+                for i in itens
+            ],
+        }
+        # Pedido em aberto reserva estoque: baixa no depósito padrão.
+        for i in itens:
+            self.lancar_estoque(
+                i["produto"]["id"],
+                self.deposito_padrao,
+                "S",
+                Decimal(str(i["quantidade"])),
+                f"Pedido {numero}",
+            )
+        return pid
