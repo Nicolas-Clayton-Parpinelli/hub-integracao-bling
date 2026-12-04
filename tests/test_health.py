@@ -1,0 +1,27 @@
+from fastapi.testclient import TestClient
+
+from app import db
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_health_ok_quando_banco_responde():
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    assert resp.json()["database"] == "ok"
+
+
+def test_health_503_quando_banco_cai(monkeypatch):
+    monkeypatch.setattr("app.main.database_is_up", lambda: False)
+    resp = client.get("/health")
+    assert resp.status_code == 503
+    assert resp.json() == {
+        "status": "degraded",
+        "database": "unreachable",
+        "erp_backend": "mock",
+    }
+
+
+def test_engine_aponta_para_postgres():
+    assert db.get_engine().dialect.name == "postgresql"
