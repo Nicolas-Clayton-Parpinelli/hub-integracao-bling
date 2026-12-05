@@ -24,7 +24,7 @@ def session():
     with Session(get_engine()) as s:
         s.execute(
             text(
-                "TRUNCATE erp_tokens, oauth_states, pedidos, pedido_eventos, produtos_erp,"
+                "TRUNCATE erp_tokens, oauth_states, tarefas, pedidos, pedido_eventos, produtos_erp,"
                 " clientes_erp, loja_produtos, loja_pedidos, loja_pedido_itens RESTART IDENTITY"
             )
         )
