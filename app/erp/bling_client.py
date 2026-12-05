@@ -49,6 +49,12 @@ class LimitadorDeTaxa:
             self._proxima = agora + self._intervalo
 
 
+# Um limitador para o processo inteiro: o limite do Bling é por conta, e o worker cria um
+# cliente novo a cada tarefa. Um limitador por cliente deixaria tarefas seguidas passarem
+# de 3 req/s (foi o que o teste de ponta a ponta pegou).
+LIMITADOR_DO_PROCESSO = LimitadorDeTaxa()
+
+
 class BlingClient(ErpClient):
     def __init__(
         self,
@@ -58,7 +64,7 @@ class BlingClient(ErpClient):
     ):
         """obter_token(forcar_refresh) devolve um access token válido."""
         self._obter_token = obter_token
-        self._limitador = limitador or LimitadorDeTaxa()
+        self._limitador = limitador or LIMITADOR_DO_PROCESSO
         self._http = httpx2.Client(
             base_url=get_settings().erp().api_url,
             transport=transport,
@@ -169,6 +175,14 @@ class BlingClient(ErpClient):
         if cliente.email:
             corpo["email"] = cliente.email
         return int(self._requisitar("POST", "/contatos", json=corpo)["data"]["id"])
+
+    def obter_pedido_venda(self, pedido_id: int) -> dict | None:
+        try:
+            return self._get(f"/pedidos/vendas/{pedido_id}").get("data")
+        except ErpRequestError as exc:
+            if exc.status == 404:
+                return None
+            raise
 
     def buscar_pedido_por_numero_loja(self, numero_loja: str) -> int | None:
         dados = self._get(

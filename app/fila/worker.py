@@ -16,6 +16,7 @@ from app.erp.factory import criar_erp_client
 from app.fila import fila
 from app.models import Pedido
 from app.pedidos import servico
+from app.webhooks import processamento, recebimento
 
 log = logging.getLogger("worker")
 
@@ -32,7 +33,24 @@ def executar_enviar_pedido(r: fila.Reivindicada) -> None:
         trabalho.commit()
 
 
-EXECUTORES = {servico.TAREFA_ENVIAR_PEDIDO: executar_enviar_pedido}
+def _executar_por_chave(acao):
+    """Executor das tarefas de releitura: a chave diz o recurso (ex.: 'estoque:7')."""
+
+    def executar(r: fila.Reivindicada) -> None:
+        recurso_id = int(r.chave.split(":", 1)[1])
+        engine = get_engine()
+        with Session(engine) as trabalho, Session(engine) as sessao_erp:
+            acao(trabalho, criar_erp_client(sessao_erp), recurso_id)
+            trabalho.commit()
+
+    return executar
+
+
+EXECUTORES = {
+    servico.TAREFA_ENVIAR_PEDIDO: executar_enviar_pedido,
+    recebimento.TAREFA_ATUALIZAR_PEDIDO: _executar_por_chave(processamento.atualizar_pedido),
+    recebimento.TAREFA_SINCRONIZAR_ESTOQUE: _executar_por_chave(processamento.sincronizar_estoque),
+}
 
 STATUS_DO_PEDIDO = {"pendente": "na_fila", "morta": "erro", "pausada": "aguardando_login"}
 
