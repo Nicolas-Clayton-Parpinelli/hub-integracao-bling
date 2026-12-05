@@ -1,13 +1,17 @@
 """Rotas do Bling falso. Seguem os caminhos, formatos e erros da API v3 do Bling.
 
 Endereços extras, que o Bling real não tem (começam com _):
-- GET/POST/DELETE /_caos  liga, consulta e desliga falhas (429, 500, lentidão)
-- POST /_reset           volta aos dados iniciais
+- GET/POST/DELETE /_caos   liga, consulta e desliga falhas (429, 500, lentidão, avisos repetidos)
+- GET /_webhooks           últimas entregas de avisos e webhooks desativados
+- POST /_webhooks/reativar reativa os webhooks desativados por falhas
+- POST /_reset             volta aos dados iniciais
 """
 
 import base64
 import os
+import threading
 import time
+from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Annotated
 from urllib.parse import urlencode
@@ -18,13 +22,29 @@ from pydantic import BaseModel, Field
 
 from app.logs import silenciar_health
 from app.mock_bling.estado import Estado
+from app.mock_bling.webhooks import Emissor
 
 CLIENT_ID = os.getenv("MOCK_BLING_CLIENT_ID", "hub-local")
 CLIENT_SECRET = os.getenv("MOCK_BLING_CLIENT_SECRET", "segredo-local")
 REDIRECT_URI = os.getenv("MOCK_BLING_REDIRECT_URI", "http://localhost:8000/bling/callback")
 
-app = FastAPI(title="Bling falso (API v3)", version="0.1.0")
+WEBHOOK_URL = os.getenv("MOCK_BLING_WEBHOOK_URL", "")
+
+
+@asynccontextmanager
+async def ciclo_de_vida(app_: FastAPI):
+    """Com MOCK_BLING_WEBHOOK_URL, uma thread entrega os avisos enquanto o simulador roda."""
+    parar = threading.Event()
+    if WEBHOOK_URL:
+        app_.state.emissor = Emissor(lambda: app_.state.estado, WEBHOOK_URL, CLIENT_SECRET)
+        threading.Thread(target=app_.state.emissor.rodar, args=(parar,), daemon=True).start()
+    yield
+    parar.set()
+
+
+app = FastAPI(title="Bling falso (API v3)", version="0.1.0", lifespan=ciclo_de_vida)
 app.state.estado = Estado()
+app.state.emissor = None
 silenciar_health()
 
 
@@ -381,6 +401,8 @@ class CaosIn(BaseModel):
     taxa_500: float = Field(0, ge=0, le=1)
     latencia_ms: int = Field(0, ge=0, le=30000)
     proximas: list[int] = []
+    duplicar_webhooks: int = Field(1, ge=1, le=100)
+    embaralhar_webhooks: bool = False
 
 
 @app.get("/_caos")
@@ -398,6 +420,8 @@ def ligar_caos(est: EstadoDep, dados: CaosIn):
         est.caos.latencia_ms = dados.latencia_ms
         est.caos.proximas.clear()
         est.caos.proximas.extend(dados.proximas)
+        est.caos.duplicar_webhooks = dados.duplicar_webhooks
+        est.caos.embaralhar_webhooks = dados.embaralhar_webhooks
         return est.caos.como_dict()
 
 
@@ -406,6 +430,29 @@ def desligar_caos(est: EstadoDep):
     with est.trava:
         est.caos = type(est.caos)()
         return est.caos.como_dict()
+
+
+@app.get("/_webhooks")
+def ver_webhooks(request: Request):
+    emissor = request.app.state.emissor
+    if emissor is None:
+        return {"ativo": False, "motivo": "MOCK_BLING_WEBHOOK_URL não configurada"}
+    return {
+        "ativo": True,
+        "url": emissor.url,
+        "desativados": sorted(emissor.desativados),
+        "aguardando_nova_tentativa": len(emissor.reentregas),
+        "ultimas_entregas": list(emissor.registro)[-30:],
+    }
+
+
+@app.post("/_webhooks/reativar")
+def reativar_webhooks(request: Request):
+    """Como no painel do Bling: depois de desativado, só volta reativando à mão."""
+    emissor = request.app.state.emissor
+    if emissor is not None:
+        emissor.desativados.clear()
+    return {"desativados": []}
 
 
 @app.post("/_reset")
