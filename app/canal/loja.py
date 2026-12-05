@@ -1,0 +1,63 @@
+"""Cliente do hub para a API da loja. Do mesmo jeito que o ErpClient isola o ERP,
+este isola a loja: trocar por Nuvemshop ou Shopify seria outra implementação."""
+
+import json
+from decimal import Decimal
+
+import httpx2
+
+from app.config import get_settings
+from app.pedidos.assinatura import assinar
+
+
+class CanalError(Exception):
+    """Erro ao falar com a loja."""
+
+
+class CanalIndisponivel(CanalError):
+    """Loja fora do ar ou com erro 5xx: vale tentar de novo."""
+
+
+class ProdutoNaoExisteNaLoja(CanalError):
+    """O SKU existe no ERP, mas não na loja: nada a atualizar."""
+
+
+class LojaClient:
+    def __init__(self, transport: httpx2.BaseTransport | None = None):
+        s = get_settings()
+        self._segredo = s.loja_webhook_secret
+        self._http = httpx2.Client(base_url=s.loja_api_url, transport=transport, timeout=15)
+
+    def _requisitar(self, metodo: str, rota: str, dados: dict | None = None):
+        corpo = json.dumps(dados).encode() if dados is not None else b""
+        cab = assinar(self._segredo, corpo, contexto=f"hub->loja {metodo} {rota}", prefixo="X-Hub")
+        if dados is not None:
+            cab["Content-Type"] = "application/json"
+        try:
+            resp = self._http.request(metodo, rota, content=corpo, headers=cab)
+        except httpx2.TransportError as exc:
+            raise CanalIndisponivel(f"Loja fora do ar ({metodo} {rota})") from exc
+        if resp.status_code == 404:
+            raise ProdutoNaoExisteNaLoja(resp.json().get("detail", "não encontrado"))
+        if resp.status_code >= 500:
+            raise CanalIndisponivel(f"Loja respondeu {resp.status_code}")
+        if resp.status_code >= 400:
+            raise CanalError(f"Loja recusou ({resp.status_code}): {resp.text[:200]}")
+        return resp.json()
+
+    def listar_skus(self) -> list[str]:
+        return [p["sku"] for p in self._requisitar("GET", "/api/produtos")]
+
+    def atualizar_produto(
+        self, sku: str, disponivel_erp: int | None = None, preco: Decimal | None = None
+    ) -> dict:
+        dados = {}
+        if disponivel_erp is not None:
+            dados["disponivel_erp"] = disponivel_erp
+        if preco is not None:
+            dados["preco"] = str(preco)
+        return self._requisitar("PUT", f"/api/produtos/{sku}", dados)
+
+
+def criar_loja_client() -> LojaClient:
+    return LojaClient()

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_engine, get_session
 from app.logs import silenciar_health
-from app.loja import servico
+from app.loja import api, servico
 from app.loja.models import LojaPedido, LojaProduto
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -35,6 +35,7 @@ async def ciclo_de_vida(_app):
 
 
 app = FastAPI(title="Loja Exemplo", version="0.1.0", lifespan=ciclo_de_vida)
+app.include_router(api.router)
 silenciar_health()
 
 
