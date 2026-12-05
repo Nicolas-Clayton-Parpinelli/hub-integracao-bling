@@ -27,6 +27,8 @@ class ErpFalso:
         self.pedidos: dict[str, int] = {}  # numero_loja -> id
         self.criacoes = 0
         self.saldos: dict[int, Decimal] = {}
+        self.precos: dict[str, Decimal] = {}
+        self.situacoes: dict[int, int] = {}  # id do pedido no ERP -> situação (padrão 6)
         self.leituras_de_saldo = 0
         self._trava = threading.Lock()
 
@@ -45,10 +47,17 @@ class ErpFalso:
         self.contatos.append(cliente)
         return 900 + len(self.contatos)
 
+    def obter_produto(self, produto_id):
+        for codigo, pid in self.catalogo.items():
+            if pid == produto_id:
+                return Produto(pid, codigo, codigo, self.precos.get(codigo, Decimal(10)))
+        return None
+
     def obter_pedido_venda(self, pedido_id):
         for numero, pid in self.pedidos.items():
             if pid == pedido_id:
-                return {"id": pid, "numeroLoja": numero, "situacao": {"id": 6, "valor": 0}}
+                situacao = self.situacoes.get(pid, 6)
+                return {"id": pid, "numeroLoja": numero, "situacao": {"id": situacao, "valor": 0}}
         return None
 
     def buscar_pedido_por_numero_loja(self, numero_loja):
@@ -101,3 +110,58 @@ def vencer_esperas():
 
 def eventos(pedido_id):
     return [e["tipo"] for e in client.get(f"/pedidos/{pedido_id}").json()["eventos"]]
+
+
+class LojaFalsa:
+    """API da loja em memória: guarda o que o hub mandou."""
+
+    def __init__(self, skus=("TESTE-CAM-P", "TESTE-CANECA", "TESTE-BONE")):
+        self.skus = list(skus)
+        self.estoque: dict[str, int] = {}
+        self.precos: dict = {}
+        self.chamadas: list[tuple] = []
+
+    def listar_skus(self):
+        return list(self.skus)
+
+    def atualizar_produto(self, sku, disponivel_erp=None, preco=None):
+        from app.canal.loja import ProdutoNaoExisteNaLoja
+
+        self.chamadas.append((sku, disponivel_erp, preco))
+        if sku not in self.skus:
+            raise ProdutoNaoExisteNaLoja(sku)
+        if disponivel_erp is not None:
+            self.estoque[sku] = disponivel_erp
+        if preco is not None:
+            self.precos[sku] = preco
+        return {"sku": sku, "estoque": self.estoque.get(sku, 0), "preco": str(preco)}
+
+
+def drenar():
+    """Processa tudo o que está vencido na fila (envio, recálculos, avisos)."""
+    from app.fila import worker
+
+    while worker.processar_uma():
+        pass
+
+
+def tarefas_de(tipo):
+    from sqlalchemy import func, select
+    from sqlalchemy.orm import Session
+
+    from app.models import Tarefa
+
+    with Session(get_engine()) as s:
+        return s.scalar(select(func.count()).select_from(Tarefa).where(Tarefa.tipo == tipo))
+
+
+def descartar_recalculos():
+    """Para testes da mecânica da fila de envio: tira do caminho os recálculos de estoque
+    que cada compra também enfileira (eles têm testes próprios)."""
+    with get_engine().begin() as c:
+        c.execute(
+            text(
+                "UPDATE tarefas SET status = 'concluida'"
+                " WHERE tipo LIKE 'recalcular_%' AND status = 'pendente'"
+            )
+        )

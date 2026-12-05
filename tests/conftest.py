@@ -24,11 +24,24 @@ def session():
     with Session(get_engine()) as s:
         s.execute(
             text(
-                "TRUNCATE erp_tokens, oauth_states, webhook_eventos, tarefas, pedidos,"
-                " pedido_eventos, produtos_erp, clientes_erp, loja_produtos, loja_pedidos,"
-                " loja_pedido_itens RESTART IDENTITY"
+                "TRUNCATE erp_tokens, oauth_states, webhook_eventos, estoque_sincronizado,"
+                " tarefas, pedidos, pedido_eventos, produtos_erp, clientes_erp,"
+                " loja_produtos, loja_pedidos, loja_pedido_itens RESTART IDENTITY"
             )
         )
         s.commit()
         yield s
         s.rollback()
+
+
+@pytest.fixture(autouse=True)
+def loja_falsa(monkeypatch):
+    """Nos testes, o hub fala com uma loja em memória (a API real da loja tem testes próprios)."""
+    from app.fila import worker
+    from app.routes import estoque as rota_estoque
+    from tests.ajuda_fila import LojaFalsa
+
+    falsa = LojaFalsa()
+    monkeypatch.setattr(worker, "criar_loja_client", lambda: falsa)
+    monkeypatch.setattr(rota_estoque, "criar_loja_client", lambda: falsa)
+    return falsa
