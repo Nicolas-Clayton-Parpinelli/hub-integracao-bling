@@ -37,9 +37,10 @@ class Settings(BaseSettings):
     # Onde o hub fala com a loja (no compose: http://loja:8002).
     loja_api_url: str = "http://localhost:8002"
 
-    # Estoque (ADR 0005). Situações do pedido no ERP que NÃO reservam mais estoque:
-    # 9 = Atendido (o ERP já lançou o estoque) e 12 = Cancelado. Confira na sua conta
-    # (o gravador lista as situações) e ajuste aqui.
+    # Estoque (ADR 0005). Situações do pedido no ERP que NÃO reservam mais estoque.
+    # Padrão 9 (Atendido) e 12 (Cancelado), SUPONDO que a conta lança o estoque ao passar
+    # para Atendido (Gerenciador de transições). Se a sua conta lança em outra situação,
+    # troque aqui; senão a loja pode vender de mais. O gravador lista as situações da conta.
     estoque_situacoes_sem_reserva: str = "9,12"
     # True se o ERP já desconta pedidos em aberto do saldo (aí o hub não desconta de novo).
     # Na conta de teste do Bling, um pedido em aberto não mexeu no saldo: por isso False.

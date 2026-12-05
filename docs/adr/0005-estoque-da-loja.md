@@ -44,10 +44,23 @@ Gerenciador de transições). Cada conta configura do seu jeito.
 
 ## Consequências
 
-- **Bom:** a loja nunca vende o que o ERP já reservou para outro pedido; os números batem com a conta
-  real (teste de aceite: 12 − 3 = 9 e 25 − 6 = 19).
+- **Bom:** a loja não vende o que já foi vendido e ainda não saiu do saldo do ERP. O teste de aceite
+  usa os números da conta real (12 − 3 = 9 e 25 − 6 = 19) num ERP falso.
+- **Pendente de confirmação no Bling real:** que a conta de teste lança o estoque ao passar para
+  Atendido (9). Conferência: ressincronizar (9 e 19), marcar `LOJA-000001` como Atendido no Bling e
+  ressincronizar de novo. Tem que continuar 9 e 19 (saldo 11/23, reservas 2/4). Se der 10 e 21, a
+  conta não lança estoque no Atendido e `ESTOQUE_SITUACOES_SEM_RESERVA` precisa mudar.
 - **Ruim:** cada recálculo relê a situação dos pedidos ainda em aberto daquele SKU. Com muitos pedidos
   em aberto, são mais chamadas (limitadas a 3 req/s). Aceitável no volume do projeto.
 - **Ruim:** se a conta usar uma situação personalizada que já baixa estoque e ela não estiver em
   `ESTOQUE_SITUACOES_SEM_RESERVA`, a loja vende de menos até a configuração ser ajustada. O gravador
   lista as situações da conta para conferir.
+
+## Pendências conhecidas
+
+- **Sem avisos do Bling no `localhost` (até a etapa 9):** no modo real local, só compras e a
+  ressincronização disparam o recálculo. Estoque mexido direto no Bling só chega à loja depois de
+  `POST /estoque/ressincronizar`. A etapa 7 (reconciliação diária) roda isso todo dia.
+- **Pedido reaberto:** uma situação final (ex.: Atendido) não é relida de novo. Se alguém reabrir o
+  pedido no Bling, a reserva só volta com o aviso de pedido (etapa 9). Até lá, pode vender de mais
+  nesse caso raro.

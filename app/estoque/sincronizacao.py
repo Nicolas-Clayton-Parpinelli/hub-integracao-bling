@@ -13,7 +13,7 @@ passageiro, o cálculo pode mostrar estoque de MENOS, nunca de MAIS.
 
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -64,6 +64,12 @@ def reservas_do_sku(session: Session, erp: ErpClient, sku: str) -> Decimal:
             Pedido.origem == ORIGEM_LOJA,
             Pedido.itens.contains([{"sku": sku}]),
             Pedido.status.in_((*STATUS_NAO_ENVIADOS, "enviado")),
+            # Pedidos enviados que já chegaram a uma situação final não reservam: nem carrega.
+            or_(
+                Pedido.status != "enviado",
+                Pedido.erp_situacao_id.is_(None),
+                Pedido.erp_situacao_id.not_in(sem_reserva),
+            ),
         )
     ).all()
     total = Decimal(0)
