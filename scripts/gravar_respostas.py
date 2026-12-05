@@ -83,8 +83,17 @@ def main() -> int:
             gravar(cliente, "depositos.json", "/depositos")
             pedidos = gravar(cliente, "pedidos_vendas.json", "/pedidos/vendas", {"limite": 3})
             if pedidos.get("data"):
-                pid = pedidos["data"][0]["id"]
-                gravar(cliente, "pedido_venda_detalhe.json", f"/pedidos/vendas/{pid}")
+                primeiro = pedidos["data"][0]
+                gravar(cliente, "pedido_venda_detalhe.json", f"/pedidos/vendas/{primeiro['id']}")
+                # Confere se o filtro por número da loja funciona (o hub usa isso para não
+                # duplicar pedido numa nova tentativa).
+                if primeiro.get("numeroLoja"):
+                    gravar(
+                        cliente,
+                        "pedidos_vendas_por_numero_loja.json",
+                        "/pedidos/vendas",
+                        [("numerosLojas[]", primeiro["numeroLoja"])],
+                    )
             gravar(cliente, "contatos.json", "/contatos", {"limite": 2})
             gravar(cliente, "erro_404.json", "/produtos/1")
         except ErpError as exc:

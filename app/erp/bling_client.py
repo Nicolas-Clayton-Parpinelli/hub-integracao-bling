@@ -60,7 +60,9 @@ class BlingClient(ErpClient):
         self._obter_token = obter_token
         self._limitador = limitador or LimitadorDeTaxa()
         self._http = httpx2.Client(
-            base_url=get_settings().erp().api_url, transport=transport, timeout=20
+            base_url=get_settings().erp().api_url,
+            transport=transport,
+            timeout=get_settings().erp_timeout_s,
         )
 
     def _get(self, caminho: str, params=None) -> dict:
@@ -167,6 +169,17 @@ class BlingClient(ErpClient):
         if cliente.email:
             corpo["email"] = cliente.email
         return int(self._requisitar("POST", "/contatos", json=corpo)["data"]["id"])
+
+    def buscar_pedido_por_numero_loja(self, numero_loja: str) -> int | None:
+        dados = self._get(
+            "/pedidos/vendas", params=[("numerosLojas[]", numero_loja), ("limite", "100")]
+        )
+        # Confere o campo em vez de confiar no filtro: se a API ignorar o parâmetro e
+        # devolver tudo, ainda assim só um pedido com o número certo conta.
+        for p in dados.get("data", []):
+            if str(p.get("numeroLoja", "")) == numero_loja:
+                return int(p["id"])
+        return None
 
     def criar_pedido_venda(
         self, contato_id: int, itens: list[ItemPedido], numero_loja: str, data: str
