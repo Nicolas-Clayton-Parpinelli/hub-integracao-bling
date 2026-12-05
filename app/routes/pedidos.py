@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_session
-from app.erp.factory import criar_erp_client
 from app.models import Pedido
 from app.pedidos import assinatura, servico
 from app.pedidos.schemas import PedidoLoja
@@ -37,14 +36,12 @@ async def receber_pedido_da_loja(
     except ValidationError as exc:
         raise HTTPException(422, exc.errors(include_url=False, include_input=False)) from exc
 
+    # Grava o pedido e a tarefa na mesma transação e responde na hora. Quem fala com o
+    # ERP é o worker: se o Bling estiver lento ou fora do ar, a loja não fica esperando.
     pedido, novo = servico.registrar_pedido_da_loja(session, dados)
     session.commit()
     if not novo:
         return JSONResponse({"pedido_id": pedido.id, "status": pedido.status, "duplicado": True})
-
-    # Etapa 3: envio na hora. Etapa 4: vira uma tarefa na fila, com novas tentativas.
-    servico.enviar_ao_erp(session, pedido, criar_erp_client(session))
-    session.commit()
     return JSONResponse({"pedido_id": pedido.id, "status": pedido.status}, status_code=202)
 
 
