@@ -10,9 +10,12 @@ import threading
 
 from sqlalchemy.orm import Session
 
+from app.canal.loja import CanalError, criar_loja_client
 from app.config import get_settings
 from app.db import get_engine
 from app.erp.factory import criar_erp_client
+from app.estoque import sincronizacao
+from app.estoque.chaves import TAREFA_RECALCULAR_ESTOQUE, TAREFA_RECALCULAR_PRECO
 from app.fila import fila
 from app.models import Pedido
 from app.pedidos import servico
@@ -46,10 +49,39 @@ def _executar_por_chave(acao):
     return executar
 
 
+def executar_recalcular_estoque(r: fila.Reivindicada) -> None:
+    """Chave 'estoque:sku:X' ou, se o aviso veio só com o id do ERP, 'estoque:id:N'."""
+    engine = get_engine()
+    with Session(engine) as trabalho, Session(engine) as sessao_erp:
+        erp = criar_erp_client(sessao_erp)
+        avisos = processamento.avisos_da_chave(trabalho, r.chave)
+        _, tipo, valor = r.chave.split(":", 2)
+        sku = valor if tipo == "sku" else sincronizacao.sku_do_produto(trabalho, erp, int(valor))
+        if sku is None:
+            processamento.concluir_avisos(trabalho, avisos, "ignorado", "Produto sem SKU no ERP")
+        else:
+            detalhe = sincronizacao.recalcular_estoque(trabalho, erp, criar_loja_client(), sku)
+            processamento.concluir_avisos(trabalho, avisos, "processado", detalhe)
+        trabalho.commit()
+
+
+def executar_recalcular_preco(r: fila.Reivindicada) -> None:
+    engine = get_engine()
+    with Session(engine) as trabalho, Session(engine) as sessao_erp:
+        avisos = processamento.avisos_da_chave(trabalho, r.chave)
+        produto_id = int(r.chave.rsplit(":", 1)[1])
+        detalhe = sincronizacao.recalcular_preco(
+            trabalho, criar_erp_client(sessao_erp), criar_loja_client(), produto_id
+        )
+        processamento.concluir_avisos(trabalho, avisos, "processado", detalhe)
+        trabalho.commit()
+
+
 EXECUTORES = {
     servico.TAREFA_ENVIAR_PEDIDO: executar_enviar_pedido,
     recebimento.TAREFA_ATUALIZAR_PEDIDO: _executar_por_chave(processamento.atualizar_pedido),
-    recebimento.TAREFA_SINCRONIZAR_ESTOQUE: _executar_por_chave(processamento.sincronizar_estoque),
+    TAREFA_RECALCULAR_ESTOQUE: executar_recalcular_estoque,
+    TAREFA_RECALCULAR_PRECO: executar_recalcular_preco,
 }
 
 STATUS_DO_PEDIDO = {"pendente": "na_fila", "morta": "erro", "pausada": "aguardando_login"}
@@ -96,7 +128,7 @@ def processar_uma() -> bool:
     try:
         EXECUTORES[r.tipo](r)
     except Exception as exc:  # qualquer falha vira decisão da fila, nunca derruba o worker
-        if not isinstance(exc, servico.ErpError):
+        if not isinstance(exc, servico.ErpError | CanalError):
             log.exception("erro inesperado na tarefa %s", r.id)
         _registrar_falha(r, exc)
         return True

@@ -23,6 +23,7 @@ from app.erp.base import (
     ErpUnavailable,
     ItemPedido,
 )
+from app.estoque.chaves import TAREFA_RECALCULAR_ESTOQUE, chave_estoque_sku
 from app.fila import fila
 from app.models import ClienteErp, Pedido, PedidoEvento, ProdutoErp
 from app.pedidos.schemas import PedidoLoja
@@ -69,6 +70,10 @@ def registrar_pedido_da_loja(session: Session, dados: PedidoLoja) -> tuple[Pedid
     )
     # Mesma transação do pedido: ou os dois existem, ou nenhum (padrão outbox).
     fila.enfileirar(session, TAREFA_ENVIAR_PEDIDO, pedido.id)
+    # A venda muda o disponível desses SKUs: recalcula (agrupa se já houver um esperando).
+    # Isto também fecha a corrida em que um cálculo antigo chega à loja depois da venda.
+    for sku in {i.sku for i in dados.itens}:
+        fila.enfileirar(session, TAREFA_RECALCULAR_ESTOQUE, chave=chave_estoque_sku(sku))
     return pedido, True
 
 
@@ -125,6 +130,12 @@ def classificar_erro(exc: Exception) -> str:
         return "permanente"
     if isinstance(exc, ErpUnavailable):
         return "temporario"
+    from app.canal.loja import CanalError, CanalIndisponivel  # loja: mesmo critério
+
+    if isinstance(exc, CanalIndisponivel):
+        return "temporario"
+    if isinstance(exc, CanalError):
+        return "permanente"
     return "temporario"
 
 
