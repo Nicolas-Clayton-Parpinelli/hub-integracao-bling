@@ -1,0 +1,4 @@
+# Scripts de shell rodam dentro de contêineres Linux: sempre com fim de linha LF,
+# mesmo em clones feitos no Windows (evita o "arquivo modificado" sem mudança real).
+*.sh text eol=lf
+*.py text eol=lf
