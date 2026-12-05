@@ -1,0 +1,106 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_engine, get_session
+from app.logs import silenciar_health
+from app.loja import servico
+from app.loja.models import LojaPedido, LojaProduto
+
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+
+def brl(valor) -> str:
+    """1234.5 -> 'R$ 1.234,50'"""
+    texto = f"{valor:,.2f}"
+    return "R$ " + texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+templates.env.filters["brl"] = brl
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+@asynccontextmanager
+async def ciclo_de_vida(_app):
+    with Session(get_engine()) as session:
+        servico.semear_catalogo(session)
+    yield
+
+
+app = FastAPI(title="Loja Exemplo", version="0.1.0", lifespan=ciclo_de_vida)
+silenciar_health()
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "servico": "loja"}
+
+
+@app.get("/", response_class=HTMLResponse)
+def catalogo(request: Request, session: SessionDep, erro: str = ""):
+    produtos = session.scalars(
+        select(LojaProduto).order_by((LojaProduto.estoque > 0).desc(), LojaProduto.nome)
+    ).all()
+    return templates.TemplateResponse(
+        request, "catalogo.html", {"produtos": produtos, "erro": erro}
+    )
+
+
+@app.post("/checkout")
+async def checkout(request: Request, session: SessionDep):
+    form = await request.form()
+    quantidades = {}
+    for chave, valor in form.items():
+        if chave.startswith("qtd_"):
+            try:
+                quantidades[chave[4:]] = int(valor or 0)
+            except ValueError:
+                quantidades[chave[4:]] = 0
+    try:
+        pedido = servico.fechar_pedido(
+            session,
+            quantidades,
+            nome=str(form.get("nome", "")),
+            email=str(form.get("email", "")),
+            documento=str(form.get("documento", "")),
+        )
+    except servico.CheckoutInvalido as exc:
+        session.rollback()
+        produtos = session.scalars(
+            select(LojaProduto).order_by((LojaProduto.estoque > 0).desc(), LojaProduto.nome)
+        ).all()
+        return templates.TemplateResponse(
+            request,
+            "catalogo.html",
+            {"produtos": produtos, "erro": str(exc), "form": form},
+            status_code=422,
+        )
+    servico.enviar_ao_hub(session, pedido)
+    return RedirectResponse(f"/pedidos/{pedido.id}", status_code=303)
+
+
+@app.get("/pedidos/{pedido_id}", response_class=HTMLResponse)
+def ver_pedido(request: Request, pedido_id: int, session: SessionDep):
+    pedido = session.get(LojaPedido, pedido_id)
+    if pedido is None:
+        raise HTTPException(404, "Pedido não encontrado")
+    return templates.TemplateResponse(
+        request, "pedido.html", {"pedido": pedido, "hub": get_settings().hub_webhook_url}
+    )
+
+
+@app.post("/pedidos/{pedido_id}/reenviar")
+def reenviar(pedido_id: int, session: SessionDep):
+    pedido = session.get(LojaPedido, pedido_id)
+    if pedido is None:
+        raise HTTPException(404, "Pedido não encontrado")
+    if pedido.envio_hub != "enviado":
+        servico.enviar_ao_hub(session, pedido)
+    return RedirectResponse(f"/pedidos/{pedido.id}", status_code=303)

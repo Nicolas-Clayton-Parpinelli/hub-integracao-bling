@@ -48,12 +48,14 @@ jobs:
         run: |
           KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
           echo "TOKEN_ENCRYPTION_KEY=$KEY" > .env
-      - name: Sobe o compose (hub + Bling falso + Postgres)
+          echo "LOJA_WEBHOOK_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')" >> .env
+      - name: Sobe o compose (hub + Bling falso + loja + Postgres)
         run: |
           docker compose up -d --build --wait
           curl --fail http://localhost:8000/health
           curl --fail http://localhost:8001/health
-      - name: Login OAuth2 de ponta a ponta no Bling falso
+          curl --fail http://localhost:8002/health
+      - name: Ponta a ponta (login OAuth2 + compra na loja até o pedido no Bling falso)
         run: ./scripts/e2e_compose.sh
       - name: Logs se falhar
         if: failure()

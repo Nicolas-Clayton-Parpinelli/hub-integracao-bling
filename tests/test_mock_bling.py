@@ -133,11 +133,11 @@ def test_produtos_paginados(bling):
     h = _auth(bling)
     todos = bling.get("/Api/v3/produtos", headers=h).json()["data"]
     mock.app.state.estado.janelas.clear()
-    pag2 = bling.get("/Api/v3/produtos", params={"pagina": 2, "limite": 3}, headers=h).json()[
+    pag2 = bling.get("/Api/v3/produtos", params={"pagina": 2, "limite": 2}, headers=h).json()[
         "data"
     ]
-    assert len(todos) == 4
-    assert pag2 == todos[3:]
+    assert len(todos) == 3
+    assert pag2 == todos[2:]
 
 
 def test_produto_inexistente_da_404_no_formato_do_bling(bling):
@@ -275,4 +275,16 @@ def test_reset_volta_aos_dados_iniciais(bling):
     h = _auth(bling)
     bling.post("/Api/v3/produtos", json={"nome": "Extra"}, headers=h)
     bling.post("/_reset")
-    assert len(mock.app.state.estado.produtos) == 4
+    assert len(mock.app.state.estado.produtos) == 3
+
+
+def test_criar_contato_valida_cpf(bling):
+    h = _auth(bling)
+    ok = bling.post(
+        "/Api/v3/contatos", json={"nome": "Ana", "numeroDocumento": "12345678909"}, headers=h
+    )
+    assert ok.status_code == 201
+    mock.app.state.estado.janelas.clear()
+    ruim = bling.post("/Api/v3/contatos", json={"nome": "Ana", "numeroDocumento": "123"}, headers=h)
+    assert ruim.status_code == 400
+    assert ruim.json()["error"]["fields"][0]["element"] == "numeroDocumento"

@@ -55,7 +55,7 @@ def test_tokens_do_mock_ficam_separados_dos_reais(ambiente, session):
 def test_leituras_pelo_adaptador_real(ambiente):
     cliente, est = ambiente
     produtos = cliente.listar_produtos()
-    assert {p.codigo for p in produtos} >= {"CAM-P-AZ", "CANECA-01"}
+    assert {p.codigo for p in produtos} == {"TESTE-CAM-P", "TESTE-CANECA", "TESTE-BONE"}
     saldos = {s.produto_id: s.saldo_fisico for s in cliente.obter_saldos([p.id for p in produtos])}
     assert saldos[produtos[0].id] == 12
     assert cliente.listar_depositos()[0].padrao is True
@@ -112,3 +112,23 @@ def test_erro_404_tem_o_formato_gravado(ambiente):
     with pytest.raises(ErpRequestError) as exc:
         cliente.get_bruto("/produtos/1")
     assert set(exc.value.body["error"]) >= set(gravado["error"])
+
+
+def test_cria_contato_e_pedido_pelo_adaptador_real(ambiente):
+    from decimal import Decimal
+
+    from app.erp.base import Cliente, ItemPedido
+
+    cliente, est = ambiente
+    caneca = cliente.buscar_produto_por_codigo("TESTE-CANECA")
+    assert caneca is not None and caneca.preco == Decimal("34.5")
+    assert cliente.buscar_produto_por_codigo("NAO-EXISTE") is None
+
+    contato = cliente.criar_contato(Cliente("Ana Souza", "ana@exemplo.com", "12345678909"))
+    item = ItemPedido(caneca.id, "TESTE-CANECA", caneca.nome, Decimal(2), Decimal("34.50"))
+    pedido_id = cliente.criar_pedido_venda(contato, [item], "LOJA-7", "2026-12-04")
+
+    pedido = est.pedidos[pedido_id]
+    assert pedido["numeroLoja"] == "LOJA-7"
+    assert pedido["contato"]["id"] == contato
+    assert est.saldo_total(caneca.id) == 23

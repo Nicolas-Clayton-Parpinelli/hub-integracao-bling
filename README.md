@@ -3,7 +3,7 @@
 Serviço em Python que sincroniza pedidos, estoque e preços entre uma loja virtual e o ERP Bling (API v3).
 O foco é confiabilidade: não perder pedido, não duplicar pedido e se recuperar sozinho quando a API cai.
 
-> **Status:** etapa 2 de 10 concluída — conexão OAuth2 com o Bling real e Bling falso para desenvolvimento, testes e demonstração.
+> **Status:** etapa 3 de 10 concluída — loja mínima gera pedidos que o hub cria no Bling (real ou falso).
 
 ## Por que um "Bling falso"?
 
@@ -36,6 +36,28 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
+## Como as peças conversam
+
+```
+Loja (8002) ──webhook assinado (HMAC)──▶ Hub (8000) ──OAuth2 + API v3──▶ Bling real ou Bling falso (8001)
+                                           │
+                                           └── PostgreSQL: pedidos, linha do tempo, tokens criptografados
+```
+
+1. O cliente compra na **loja**. A loja baixa o próprio estoque numa transação com os produtos
+   travados (`FOR UPDATE`), então duas compras do último item não vendem o mesmo item duas vezes.
+2. A loja manda o pedido ao **hub** num webhook assinado com HMAC-SHA256 (`X-Loja-Assinatura`) e com
+   horário (`X-Loja-Timestamp`). O hub recusa assinatura errada e requisição com mais de 5 minutos.
+3. O hub grava o pedido (um `id_externo` só entra uma vez: restrição `UNIQUE`), encontra o produto no
+   ERP pelo SKU, cria ou reaproveita o contato do cliente e cria o pedido de venda. Cada passo fica na
+   **linha do tempo** do pedido (`GET /pedidos/{id}`).
+4. Se o ERP falhar, o pedido fica como `erro`, marcado como **temporário** (429, 5xx: vale tentar de novo)
+   ou **permanente** (SKU inexistente, dado inválido: precisa de alguém). As novas tentativas automáticas
+   entram na etapa 4, com a fila de tarefas.
+
+> Nesta etapa o hub chama o ERP dentro do próprio webhook. Isso deixa a resposta à loja lenta quando o
+> ERP está lento, e é exatamente o que a fila da etapa 4 resolve.
+
 ## Bling falso
 
 Sobe junto com `docker compose up` em `http://localhost:8001` e imita a API v3:
@@ -67,8 +89,8 @@ curl -X POST localhost:8001/_reset    # volta aos dados iniciais
 
 1. Crie um aplicativo **privado** no Bling (Central de Extensões → Área do integrador) com o link de
    redirecionamento `http://localhost:8000/bling/callback`.
-2. No `.env`, preencha `BLING_CLIENT_ID`, `BLING_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` e
-   `ERP_BACKEND=real`.
+2. No `.env`, preencha `BLING_CLIENT_ID`, `BLING_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY`,
+   `LOJA_WEBHOOK_SECRET` e `ERP_BACKEND=real`.
 3. Suba a aplicação e abra `http://localhost:8000/bling/login`. Depois de autorizar, `/bling/status`
    mostra a conexão.
 
@@ -93,7 +115,8 @@ ruff check . && ruff format --check .
 ```
 
 O CI roda lint, migrações e testes contra um PostgreSQL real. Depois sobe o `docker compose`
-(hub + Bling falso + Postgres) e faz um login OAuth2 de ponta a ponta (`scripts/e2e_compose.sh`).
+(hub + Bling falso + loja + Postgres) e roda o fluxo inteiro de ponta a ponta
+(`scripts/e2e_compose.sh`): login OAuth2, compra na loja, pedido no hub e pedido no Bling falso.
 
 Os **testes de contrato** (`tests/test_contrato_mock.py`) rodam o adaptador do Bling real contra o
 Bling falso e conferem se o falso devolve todos os campos das respostas gravadas da API real.
@@ -106,12 +129,17 @@ Bling falso e conferem se o falso devolve todos os campos das respostas gravadas
 | GET | `/bling/login` | Redireciona para a autorização do Bling |
 | GET | `/bling/callback` | Recebe o code, valida o state e guarda os tokens |
 | GET | `/bling/status` | Diz se está conectado e quando o token vence (nunca mostra o token) |
+| POST | `/webhooks/loja/pedidos` | Recebe pedido da loja (exige assinatura HMAC) |
+| GET | `/pedidos` | Últimos pedidos e o estado de cada um no ERP |
+| GET | `/pedidos/{id}` | Pedido com itens e linha do tempo |
+
+A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001`.
 
 ## Roteiro
 
 1. Esqueleto: Docker Compose, CI, primeiro teste ✔
 2. Conexão com o Bling real (OAuth2) e Bling falso com modo caos ✔
-3. Loja mínima e criação de pedido
+3. Loja mínima e criação de pedido ✔
 4. Fila de tarefas no PostgreSQL, novas tentativas e fila de mortos (DLQ)
 5. Idempotência dos webhooks
 6. Sincronização de estoque e preço

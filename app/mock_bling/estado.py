@@ -74,11 +74,11 @@ class Estado:
             "padrao": True,
             "desconsiderarSaldo": False,
         }
+        # Os mesmos SKUs cadastrados na conta de teste do Bling real: a loja funciona com os dois.
         for codigo, nome, preco, qtd in [
-            ("CAM-P-AZ", "Camiseta básica azul P", "49.90", 12),
-            ("CAM-M-AZ", "Camiseta básica azul M", "49.90", 8),
-            ("CANECA-01", "Caneca de cerâmica 300 ml", "34.50", 25),
-            ("BONE-PRT", "Boné preto aba curva", "59.00", 0),
+            ("TESTE-CAM-P", "Camiseta Teste P", "49.90", 12),
+            ("TESTE-CANECA", "Caneca Teste 300ml", "34.50", 25),
+            ("TESTE-BONE", "Bone Teste Preto", "59.00", 0),
         ]:
             pid = self.criar_produto(
                 {
@@ -102,6 +102,21 @@ class Estado:
             "celular": "",
             "tipoPessoa": "F",
         }
+
+    def criar_contato(self, dados: dict) -> int:
+        cid = self.novo_id()
+        self.contatos[cid] = {
+            "id": cid,
+            "nome": dados["nome"],
+            "codigo": "",
+            "situacao": dados.get("situacao", "A"),
+            "numeroDocumento": dados.get("numeroDocumento", ""),
+            "telefone": "",
+            "celular": "",
+            "tipoPessoa": dados.get("tipo", "F"),
+            "email": dados.get("email", ""),
+        }
+        return cid
 
     @property
     def deposito_padrao(self) -> int:

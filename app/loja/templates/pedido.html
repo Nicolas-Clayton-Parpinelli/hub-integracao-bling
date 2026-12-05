@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titulo %}Pedido {{ pedido.numero }} — Loja Exemplo{% endblock %}
+{% block conteudo %}
+<h1>Pedido {{ pedido.numero }}</h1>
+<p class="sub">Obrigado, {{ pedido.cliente_nome }}!</p>
+{% if pedido.envio_hub == "enviado" %}
+  <div class="alerta ok">Pedido entregue ao hub (pedido nº {{ pedido.hub_pedido_id }} no hub).</div>
+{% else %}
+  <div class="alerta erro">O hub não confirmou o recebimento. O pedido está guardado e pode ser reenviado.
+    <form method="post" action="/pedidos/{{ pedido.id }}/reenviar" style="margin:0">
+      <button type="submit">Reenviar ao hub</button></form></div>
+{% endif %}
+<div class="cartao">
+  <table>
+    <thead><tr><th>Produto</th><th class="num">Qtd.</th><th class="num">Preço</th><th class="num">Subtotal</th></tr></thead>
+    <tbody>
+    {% for i in pedido.itens %}
+      <tr><td>{{ i.nome }} <span class="sku">{{ i.sku }}</span></td><td class="num">{{ i.quantidade }}</td>
+          <td class="num">{{ i.preco | brl }}</td><td class="num">{{ (i.preco * i.quantidade) | brl }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th colspan="3">Total</th><th class="num">{{ pedido.total | brl }}</th></tr></tfoot>
+  </table>
+  {% set rotulo = {"enviado": "Entregue", "pendente": "Pendente", "falha_envio": "Falhou"} %}
+  <p>Envio ao hub: <span class="selo {{ pedido.envio_hub }}">{{ rotulo.get(pedido.envio_hub, pedido.envio_hub) }}</span></p>
+</div>
+<p><a href="/">Voltar à loja</a></p>
+{% endblock %}
