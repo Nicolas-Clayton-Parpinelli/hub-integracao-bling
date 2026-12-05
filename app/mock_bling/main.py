@@ -129,7 +129,12 @@ def autorizar(request: Request, authorization: AuthHeader = None) -> Estado:
         token = authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
         if not est.token_valido(token):
             raise ErroBling(
-                erro(401, "invalid_token", "invalid_token", "Token de acesso inválido ou expirado")
+                erro(
+                    401,
+                    "invalid_token",
+                    "invalid_token",
+                    "The access token provided is invalid or expired",
+                )
             )
         if not est.dentro_do_limite(token):
             raise ErroBling(
@@ -179,7 +184,8 @@ def _validacao(mensagem: str, campos: list[dict]):
 @api.get("/produtos")
 def listar_produtos(est: Autorizado, pagina: int = 1, limite: int = 100):
     with est.trava:
-        todos = [est.produto_com_estoque(pid) for pid in sorted(est.produtos)]
+        # Igual ao Bling real: os mais novos primeiro.
+        todos = [est.produto_com_estoque(pid) for pid in sorted(est.produtos, reverse=True)]
     return {"data": _pagina(todos, pagina, limite)}
 
 

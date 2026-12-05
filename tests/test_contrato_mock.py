@@ -57,7 +57,8 @@ def test_leituras_pelo_adaptador_real(ambiente):
     produtos = cliente.listar_produtos()
     assert {p.codigo for p in produtos} == {"TESTE-CAM-P", "TESTE-CANECA", "TESTE-BONE"}
     saldos = {s.produto_id: s.saldo_fisico for s in cliente.obter_saldos([p.id for p in produtos])}
-    assert saldos[produtos[0].id] == 12
+    camiseta = next(p for p in produtos if p.codigo == "TESTE-CAM-P")
+    assert saldos[camiseta.id] == 12
     assert cliente.listar_depositos()[0].padrao is True
 
 
@@ -132,3 +133,17 @@ def test_cria_contato_e_pedido_pelo_adaptador_real(ambiente):
     assert pedido["numeroLoja"] == "LOJA-7"
     assert pedido["contato"]["id"] == contato
     assert est.saldo_total(caneca.id) == 23
+
+
+def test_erro_401_igual_ao_gravado(ambiente):
+    cliente, _ = ambiente
+    gravado = json.loads((FIXTURES / "erro_401.json").read_text(encoding="utf-8"))
+    resp = cliente._http.get("/produtos", headers={"Authorization": "Bearer invalido"})
+    assert resp.status_code == gravado["status"]
+    assert resp.json() == gravado["corpo"]
+
+
+def test_produtos_mais_novos_primeiro_como_no_bling(ambiente):
+    cliente, _ = ambiente
+    ids = [p.id for p in cliente.listar_produtos()]
+    assert ids == sorted(ids, reverse=True)

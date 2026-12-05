@@ -187,10 +187,10 @@ class Estado:
         pid = self.novo_id()
         self.produtos[pid] = {
             "id": pid,
-            "idProdutoPai": 0,
             "nome": dados["nome"],
             "codigo": dados.get("codigo", ""),
             "preco": float(dados.get("preco", 0)),
+            "precoCusto": float(dados.get("precoCusto", 0)),
             "tipo": dados.get("tipo", "P"),
             "situacao": dados.get("situacao", "A"),
             "formato": dados.get("formato", "S"),
