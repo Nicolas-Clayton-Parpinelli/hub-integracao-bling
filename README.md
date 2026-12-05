@@ -124,10 +124,11 @@ bloqueia o IP após 20 pedidos de token em 1 minuto.
 ### Gravar respostas reais (anonimizadas)
 
 ```bash
-docker compose run --rm -v ./tests/fixtures/bling:/app/tests/fixtures/bling api python -m scripts.gravar_respostas
+docker compose run --rm -v ./gravacoes:/app/gravacoes api python -m scripts.gravar_respostas
 ```
 
-Nomes, documentos, e-mails, telefones e endereços viram `<anonimizado>`. Revise antes de commitar.
+Os arquivos vão para a pasta `gravacoes/`, que o Git ignora. Nomes, documentos, e-mails, telefones
+e endereços viram `<anonimizado>`. Revise antes de copiar algum para `tests/fixtures/bling`.
 
 ## Testes
 

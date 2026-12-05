@@ -1,4 +1,7 @@
-"""Grava respostas reais da API v3 do Bling, anonimizadas, em tests/fixtures/bling.
+"""Grava respostas reais da API v3 do Bling, anonimizadas, na pasta gravacoes/.
+
+A pasta gravacoes/ é ignorada pelo Git: o resultado não "suja" o repositório nem trava o
+git pull. Quem decide o que vira fixture (tests/fixtures/bling) copia de lá, depois de revisar.
 
 Uso (com o Bling já conectado em /bling/login):
     python -m scripts.gravar_respostas
@@ -21,7 +24,7 @@ from app.erp import bling_oauth
 from app.erp.base import ErpError, ErpRequestError
 from app.erp.bling_client import BlingClient
 
-DESTINO = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "bling"
+DESTINO = Path(__file__).resolve().parent.parent / "gravacoes"
 OCULTO = "<anonimizado>"
 
 # Campos que podem identificar pessoas ou empresas. Dentro deles, todo texto é trocado.
@@ -49,7 +52,7 @@ def salvar(nome: str, dados) -> None:
     arquivo.write_text(
         json.dumps(anonimizar(dados), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    print(f"  gravado: {arquivo.relative_to(DESTINO.parent.parent.parent)}")
+    print(f"  gravado: gravacoes/{arquivo.name}")
 
 
 def gravar(cliente: BlingClient, nome: str, caminho: str, params=None):
@@ -80,6 +83,24 @@ def conferir_filtro_numero_loja(cliente: BlingClient, numero: str) -> None:
         print("    ATENÇÃO: a proteção contra pedido duplicado precisa de ajuste no Bling real.")
 
 
+def gravar_situacoes(cliente: BlingClient) -> None:
+    """Situações dos pedidos de venda DESTA conta (6 em aberto, 9 atendido... e as criadas
+    pelo usuário). O hub usa os ids para saber quais pedidos ainda reservam estoque."""
+    modulos = gravar(cliente, "situacoes_modulos.json", "/situacoes/modulos")
+    vendas = [
+        m
+        for m in (modulos.get("data", []) if isinstance(modulos, dict) else [])
+        if "venda" in str(m.get("nome", "")).lower()
+        or "venda" in str(m.get("descricao", "")).lower()
+    ]
+    if not vendas:
+        print("  aviso: módulo de vendas não encontrado em /situacoes/modulos")
+        return
+    situacoes = gravar(cliente, "situacoes_vendas.json", f"/situacoes/modulos/{vendas[0]['id']}")
+    for s in situacoes.get("data", []) if isinstance(situacoes, dict) else []:
+        print(f"    situação {s.get('id')}: {s.get('nome')}")
+
+
 def main() -> int:
     DESTINO.mkdir(parents=True, exist_ok=True)
     with Session(get_engine()) as session:
@@ -108,6 +129,7 @@ def main() -> int:
             else:
                 print("  aviso: nenhum pedido na conta; faça uma compra na loja e rode de novo.")
             gravar(cliente, "contatos.json", "/contatos", {"limite": 2})
+            gravar_situacoes(cliente)
             gravar(cliente, "erro_404.json", "/produtos/1")
         except ErpError as exc:
             print(f"ERRO: {exc}", file=sys.stderr)
