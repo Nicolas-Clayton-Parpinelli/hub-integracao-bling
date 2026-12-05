@@ -188,3 +188,11 @@ def test_filtro_por_numero_da_loja_gravado_no_bling_real():
         (FIXTURES / "pedidos_vendas_por_numero_loja.json").read_text(encoding="utf-8")
     )
     assert [p["numeroLoja"] for p in gravado["data"]] == ["LOJA-000001"]
+
+
+def test_clientes_diferentes_dividem_o_mesmo_limitador():
+    from app.erp import bling_client
+
+    a = bling_client.BlingClient(lambda forcar: "t", transport=None)
+    b = bling_client.BlingClient(lambda forcar: "t", transport=None)
+    assert a._limitador is b._limitador is bling_client.LIMITADOR_DO_PROCESSO
