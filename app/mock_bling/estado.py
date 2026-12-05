@@ -253,7 +253,7 @@ class Estado:
                 "numeroDocumento": contato["numeroDocumento"],
             },
             "situacao": {"id": 6, "valor": 0},  # 6 = "Em aberto"
-            "loja": {"id": dados.get("loja", {}).get("id", 0)},
+            "loja": {"id": dados.get("loja", {}).get("id", 0), "unidadeNegocio": {"id": 0}},
             "itens": [
                 {
                     "id": self.novo_id(),
