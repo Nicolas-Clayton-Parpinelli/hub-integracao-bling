@@ -3,7 +3,7 @@
 Serviço em Python que sincroniza pedidos, estoque e preços entre uma loja virtual e o ERP Bling (API v3).
 O foco é confiabilidade: não perder pedido, não duplicar pedido e se recuperar sozinho quando a API cai.
 
-> **Status:** etapa 4 de 10 concluída — fila de tarefas no PostgreSQL com novas tentativas, fila de mortos e sem pedido duplicado.
+> **Status:** etapa 4 de 10 concluída — fila de tarefas no PostgreSQL com novas tentativas e fila de mortos.
 
 ## Por que um "Bling falso"?
 

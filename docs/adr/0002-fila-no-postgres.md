@@ -24,10 +24,21 @@ Tabela `tarefas` no PostgreSQL que o hub já usa, com:
    worker pegaria a tarefa. O cliente do ERP usa uma sessão própria, separada da do pedido.
 4. **Reaper:** um worker que morre deixa a tarefa `executando` com `lease_ate` no passado; o próximo
    ciclo devolve a tarefa para `pendente`.
-5. **Fencing:** a reivindicação incrementa `tentativas`, que vira o token. Só quem tem a tentativa
-   atual grava o resultado; um worker "ressuscitado" depois do lease é ignorado.
+5. **Fencing:** a reivindicação incrementa `execucao`, um contador que **só sobe** e serve de token.
+   Só quem tem a execução atual grava o resultado; um worker "ressuscitado" depois do lease é ignorado.
+   Não usamos `tentativas` para isso porque ela volta (pausa por falta de login e reprocessamento da
+   fila de mortos); há um teste com exatamente essa sequência.
 6. **Um worker por instalação.** O limite de 3 req/s do Bling é por conta e o limitador do cliente é
    por processo. Mais workers exigiriam dividir a taxa entre eles.
+
+## Deploy (etapa 9)
+
+O plano gratuito do Render não oferece *background worker*: só serviço web, PostgreSQL e Key Value
+são gratuitos, e o worker começa no plano pago. Para manter o custo zero, no deploy o laço do worker
+vai rodar **como uma thread dentro do próprio serviço web**, ligada por uma variável de ambiente.
+Continua sendo um único worker, então as garantias acima e o limite de 3 req/s não mudam.
+Contra: o serviço web gratuito dorme depois de 15 minutos sem acesso, e a fila só anda quando ele
+acorda. Num deploy pago, o worker volta a ser um processo separado, como no `docker-compose.yml`.
 
 ## Alternativas descartadas
 
