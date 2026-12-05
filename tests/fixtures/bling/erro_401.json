@@ -1,0 +1,10 @@
+{
+  "status": 401,
+  "corpo": {
+    "error": {
+      "type": "invalid_token",
+      "message": "invalid_token",
+      "description": "The access token provided is invalid or expired"
+    }
+  }
+}

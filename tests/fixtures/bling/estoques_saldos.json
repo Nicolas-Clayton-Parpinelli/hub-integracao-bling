@@ -1,6 +1,49 @@
 {
   "data": [
-    {"produto": {"id": 16559856843, "codigo": "SKU-001"}, "saldoFisicoTotal": 10, "saldoVirtualTotal": 10, "depositos": [{"id": 14887164856, "saldoFisico": 10, "saldoVirtual": 10}]},
-    {"produto": {"id": 16559856844, "codigo": "SKU-002"}, "saldoFisicoTotal": 0, "saldoVirtualTotal": 0, "depositos": [{"id": 14887164856, "saldoFisico": 0, "saldoVirtual": 0}]}
+    {
+      "produto": {
+        "id": 16745554520,
+        "codigo": "TESTE-CAM-P"
+      },
+      "saldoFisicoTotal": 12,
+      "saldoVirtualTotal": 12,
+      "depositos": [
+        {
+          "id": 14889287611,
+          "saldoFisico": 12,
+          "saldoVirtual": 12
+        }
+      ]
+    },
+    {
+      "produto": {
+        "id": 16745555167,
+        "codigo": "TESTE-CANECA"
+      },
+      "saldoFisicoTotal": 25,
+      "saldoVirtualTotal": 25,
+      "depositos": [
+        {
+          "id": 14889287611,
+          "saldoFisico": 25,
+          "saldoVirtual": 25
+        }
+      ]
+    },
+    {
+      "produto": {
+        "id": 16745555334,
+        "codigo": "TESTE-BONE"
+      },
+      "saldoFisicoTotal": 0,
+      "saldoVirtualTotal": 0,
+      "depositos": [
+        {
+          "id": 14889287611,
+          "saldoFisico": 0,
+          "saldoVirtual": 0
+        }
+      ]
+    }
   ]
 }
