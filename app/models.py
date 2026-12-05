@@ -5,11 +5,14 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     ForeignKey,
+    Index,
+    Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -100,3 +103,40 @@ class ClienteErp(Base):
     provider: Mapped[str] = mapped_column(String(30), primary_key=True)
     chave: Mapped[str] = mapped_column(String(160), primary_key=True)
     erp_contato_id: Mapped[int] = mapped_column(BigInteger)
+
+
+class Tarefa(Base):
+    """Uma unidade de trabalho da fila (ex.: enviar o pedido 12 ao ERP).
+
+    Ciclo: pendente -> executando (com lease) -> concluida | pendente (nova tentativa) | morta.
+    Só pode existir UMA tarefa ativa (pendente/executando) por tipo e pedido: índice único parcial.
+    """
+
+    __tablename__ = "tarefas"
+    __table_args__ = (
+        Index("ix_tarefas_fila", "status", "proxima_execucao"),
+        Index(
+            "uq_tarefa_ativa_por_pedido",
+            "tipo",
+            "pedido_id",
+            unique=True,
+            postgresql_where=text("status IN ('pendente', 'executando')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(40))
+    pedido_id: Mapped[int | None] = mapped_column(
+        ForeignKey("pedidos.id", ondelete="CASCADE"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), default="pendente", server_default="pendente")
+    tentativas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    proxima_execucao: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    lease_ate: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ultimo_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
