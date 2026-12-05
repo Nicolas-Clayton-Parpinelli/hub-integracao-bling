@@ -89,6 +89,10 @@ class ErpClient(ABC):
     def criar_contato(self, cliente: Cliente) -> int: ...
 
     @abstractmethod
+    def obter_produto(self, produto_id: int) -> Produto | None:
+        """Produto atual no ERP (código e preço), ou None se não existe mais."""
+
+    @abstractmethod
     def obter_pedido_venda(self, pedido_id: int) -> dict | None:
         """Estado atual do pedido no ERP (resumo cru), ou None se não existe mais."""
 

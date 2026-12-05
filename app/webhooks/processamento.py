@@ -6,6 +6,8 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.erp.base import ErpClient
+from app.estoque.chaves import TAREFA_RECALCULAR_ESTOQUE, chave_estoque_sku
+from app.fila import fila
 from app.models import Pedido, WebhookEvento
 from app.pedidos.servico import ORIGEM_LOJA, registrar_evento
 
@@ -23,7 +25,7 @@ def avisos_da_chave(session: Session, chave: str) -> list[WebhookEvento]:
     )
 
 
-def _concluir_avisos(session: Session, avisos: list[WebhookEvento], status: str, detalhe: str):
+def concluir_avisos(session: Session, avisos: list[WebhookEvento], status: str, detalhe: str):
     if avisos:
         session.execute(
             update(WebhookEvento)
@@ -44,7 +46,7 @@ def atualizar_pedido(session: Session, erp: ErpClient, erp_pedido_id: int) -> st
 
     if pedido is None:
         detalhe = "Pedido não veio do hub (criado direto no Bling ou por outro canal)"
-        _concluir_avisos(session, avisos, "ignorado", detalhe)
+        concluir_avisos(session, avisos, "ignorado", detalhe)
         return detalhe
 
     if atual is None:
@@ -54,22 +56,14 @@ def atualizar_pedido(session: Session, erp: ErpClient, erp_pedido_id: int) -> st
         detalhe = "Pedido excluído no ERP"
     else:
         situacao = (atual.get("situacao") or {}).get("id")
+        pedido.erp_situacao_id = situacao
         criado = any(a.evento.endswith(".created") for a in avisos)
         tipo = "confirmado_no_erp" if criado else "atualizado_no_erp"
         # Eco: o próprio hub criou este pedido. Só registra; nunca vira um pedido novo.
         registrar_evento(session, pedido, tipo, f"Aviso do ERP (situação {situacao})")
         detalhe = f"Linha do tempo do pedido {pedido.id} atualizada"
-    _concluir_avisos(session, avisos, "processado", detalhe)
-    return detalhe
-
-
-def sincronizar_estoque(session: Session, erp: ErpClient, produto_id: int) -> str:
-    avisos = avisos_da_chave(session, f"estoque:{produto_id}")
-    saldos = erp.obter_saldos([produto_id])
-    if not saldos:
-        detalhe = f"Produto {produto_id} sem saldo no ERP (excluído?)"
-    else:
-        # Etapa 6: aplicar este saldo no estoque da loja.
-        detalhe = f"Saldo atual no ERP: {saldos[0].saldo_fisico}"
-    _concluir_avisos(session, avisos, "processado", detalhe)
+    # A situação decide se o pedido ainda reserva estoque: recalcula os SKUs dele.
+    for sku in {i["sku"] for i in pedido.itens}:
+        fila.enfileirar(session, TAREFA_RECALCULAR_ESTOQUE, chave=chave_estoque_sku(sku))
+    concluir_avisos(session, avisos, "processado", detalhe)
     return detalhe

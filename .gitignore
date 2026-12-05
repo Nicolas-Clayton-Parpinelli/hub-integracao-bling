@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .env
+
+# Saída do gravador de respostas do Bling (revisar antes de virar fixture)
+gravacoes/

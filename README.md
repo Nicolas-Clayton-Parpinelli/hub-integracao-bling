@@ -3,7 +3,7 @@
 Serviço em Python que sincroniza pedidos, estoque e preços entre uma loja virtual e o ERP Bling (API v3).
 O foco é confiabilidade: não perder pedido, não duplicar pedido e se recuperar sozinho quando a API cai.
 
-> **Status:** etapa 5 de 10 concluída — avisos (webhooks) do Bling recebidos uma vez só, em qualquer ordem.
+> **Status:** etapa 6 de 10 concluída — estoque e preço do Bling chegam à loja sem desfazer as vendas.
 
 ## Por que um "Bling falso"?
 
@@ -76,13 +76,29 @@ O Bling avisa quando um pedido ou um estoque muda. Ele pode mandar o **mesmo avi
 
 `GET /webhooks/resumo` mostra quantos avisos chegaram, quantos eram únicos e quantos foram
 descartados por duplicidade. Com o Bling falso repetindo cada aviso 50 vezes, o CI confere
-"2 únicos, 98 descartados".
+"1 único, 49 descartados".
+
+### Estoque e preço (Bling → loja)
+
+O Bling **não baixa o estoque** de um pedido em aberto: a baixa vem quando o pedido vira Atendido.
+Copiar o saldo do Bling para a loja desfaria as vendas. Por isso ([ADR 0005](docs/adr/0005-estoque-da-loja.md)):
+
+```
+disponível na loja = saldo no Bling − pedidos da loja que o Bling ainda não descontou
+```
+
+- Recalculado do zero a cada aviso de estoque ou de pedido, a cada compra e na ressincronização.
+- Em caso de dúvida (situação desconhecida, Bling fora do ar), mostra estoque **de menos**, nunca de mais.
+- O preço muda na loja quando o Bling avisa que o produto mudou.
+- `GET /estoque` mostra, por SKU, o saldo no Bling, as reservas e o que foi para a loja.
 
 ## Bling falso
 
 Sobe junto com `docker compose up` em `http://localhost:8001` e imita a API v3:
 
 - OAuth2 com tela de autorizar, `code` de uso único que vence em 30 s e refresh token trocado a cada uso;
+- como a conta real, pedido em aberto **não** baixa estoque; mudar a situação para Atendido
+  (`PATCH /Api/v3/pedidos/vendas/{id}/situacoes/9`) lança o estoque e Cancelado (12) devolve;
 - produtos, saldos e lançamentos de estoque (`B`, `E`, `S`), depósitos, contatos e pedidos de venda
   (o pedido baixa o estoque);
 - erros no mesmo formato do Bling (`{"error": {"type", "message", "description", "fields"}}`);
@@ -124,10 +140,11 @@ bloqueia o IP após 20 pedidos de token em 1 minuto.
 ### Gravar respostas reais (anonimizadas)
 
 ```bash
-docker compose run --rm -v ./tests/fixtures/bling:/app/tests/fixtures/bling api python -m scripts.gravar_respostas
+docker compose run --rm -v ./gravacoes:/app/gravacoes api python -m scripts.gravar_respostas
 ```
 
-Nomes, documentos, e-mails, telefones e endereços viram `<anonimizado>`. Revise antes de commitar.
+Os arquivos vão para a pasta `gravacoes/`, que o Git ignora. Nomes, documentos, e-mails, telefones
+e endereços viram `<anonimizado>`. Revise antes de copiar algum para `tests/fixtures/bling`.
 
 ## Testes
 
@@ -139,8 +156,9 @@ ruff check . && ruff format --check .
 O CI roda lint, migrações e testes contra um PostgreSQL real. Depois sobe o `docker compose`
 (hub + Bling falso + loja + Postgres) e roda o fluxo inteiro de ponta a ponta
 (`scripts/e2e_compose.sh`): login OAuth2, compra na loja, pedido criado pelo worker no Bling falso
-e, com o modo caos devolvendo 500 e 429, a fila tentando de novo até enviar. Por fim, o Bling falso
-entrega cada aviso 50 vezes, e o hub guarda um e descarta 49 de cada.
+e, com o modo caos devolvendo 500 e 429, a fila tentando de novo até enviar. Depois o Bling falso
+entrega cada aviso 50 vezes, e o hub guarda um e descarta 49. Por fim, confere que a loja mostra
+o estoque certo (saldo do Bling menos os pedidos em aberto).
 
 Os **testes de contrato** (`tests/test_contrato_mock.py`) rodam o adaptador do Bling real contra o
 Bling falso e conferem se o falso devolve todos os campos das respostas gravadas da API real.
@@ -162,6 +180,8 @@ Bling falso e conferem se o falso devolve todos os campos das respostas gravadas
 | POST | `/webhooks/bling` e `/webhooks/bling-falso` | Avisos do ERP (exige `X-Bling-Signature-256`) |
 | GET | `/webhooks/resumo` | Recebidos, únicos e descartados por duplicidade |
 | GET | `/webhooks/eventos` | Últimos avisos, com status e repetições |
+| GET | `/estoque` | Por SKU: saldo no ERP, reservas e o disponível mandado à loja |
+| POST | `/estoque/ressincronizar` | Recalcula todos os SKUs da loja (exige `X-Admin-Token`) |
 
 A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001`.
 
@@ -172,7 +192,7 @@ A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001
 3. Loja mínima e criação de pedido ✔
 4. Fila de tarefas no PostgreSQL, novas tentativas e fila de mortos (DLQ) ✔
 5. Idempotência dos webhooks ✔
-6. Sincronização de estoque e preço
+6. Sincronização de estoque e preço ✔
 7. Reconciliação diária
 8. Painel de saúde
 9. Deploy (Render + Supabase)

@@ -18,14 +18,21 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.erp import bling_oauth
+from app.estoque.chaves import (
+    TAREFA_RECALCULAR_ESTOQUE,
+    TAREFA_RECALCULAR_PRECO,
+    chave_estoque_id,
+    chave_estoque_sku,
+    chave_preco_id,
+)
 from app.fila import fila
-from app.models import WebhookEvento
+from app.models import ProdutoErp, WebhookEvento
 
 PROVIDERS = ("bling", "bling-falso")
 CABECALHO_ASSINATURA = "X-Bling-Signature-256"
 
 TAREFA_ATUALIZAR_PEDIDO = "atualizar_pedido_do_erp"
-TAREFA_SINCRONIZAR_ESTOQUE = "sincronizar_estoque"
 
 
 def segredo_do_provider(provider: str) -> str:
@@ -54,7 +61,18 @@ class SemIdDoRecurso(ValueError):
     Fica com status próprio ('sem_id') para aparecer na primeira entrega real (etapa 9)."""
 
 
-def _alvo(evento: str, dados: dict) -> tuple[str, str] | None:
+def _chave_estoque(session: Session, erp_produto_id: int) -> str:
+    """Uma chave por SKU (estoque:sku:X), achada só no banco (cache). Sem cache, usa o id;
+    o worker descobre o SKU. Recalcular duas vezes não faz mal: o cálculo é idempotente."""
+    sku = session.scalars(
+        select(ProdutoErp.codigo).where(
+            ProdutoErp.provider == bling_oauth.provider(), ProdutoErp.erp_id == erp_produto_id
+        )
+    ).first()
+    return chave_estoque_sku(sku) if sku else chave_estoque_id(erp_produto_id)
+
+
+def _alvo(session: Session, evento: str, dados: dict) -> tuple[str, str] | None:
     """Que recurso mudou: devolve (tipo de tarefa, chave) ou None se o evento não nos interessa.
     O conteúdo de 'data' só é usado para achar o ID; o estado é relido da API depois."""
     recurso = evento.split(".", 1)[0]
@@ -68,7 +86,12 @@ def _alvo(evento: str, dados: dict) -> tuple[str, str] | None:
         pid = (produto.get("id") if isinstance(produto, dict) else None) or dados.get("idProduto")
         if not pid:
             raise SemIdDoRecurso(f"'{evento}' sem 'data.produto.id' nem 'data.idProduto'")
-        return TAREFA_SINCRONIZAR_ESTOQUE, f"estoque:{int(pid)}"
+        return TAREFA_RECALCULAR_ESTOQUE, _chave_estoque(session, int(pid))
+    if recurso == "product":
+        pid = dados.get("id")
+        if not pid:
+            raise SemIdDoRecurso(f"'{evento}' sem 'data.id'")
+        return TAREFA_RECALCULAR_PRECO, chave_preco_id(int(pid))
     return None
 
 
@@ -98,7 +121,7 @@ def registrar(session: Session, provider: str, corpo: bytes) -> Resultado:
             status, detalhe = "ignorado", f"O ERP ativo no hub é '{ativo}'"
         else:
             try:
-                alvo = _alvo(evento, dados)
+                alvo = _alvo(session, evento, dados)
                 if alvo is None:
                     status, detalhe = "ignorado", "Evento sem tratamento nesta versão do hub"
             except (SemIdDoRecurso, TypeError, ValueError) as exc:

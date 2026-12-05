@@ -59,6 +59,9 @@ class Pedido(Base):
     itens: Mapped[list] = mapped_column(JSONB)
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     erp_pedido_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Situação do pedido no ERP (6 em aberto, 9 atendido...), relida quando o estoque é
+    # recalculado. Decide se o pedido ainda reserva estoque.
+    erp_situacao_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ultimo_erro: Mapped[str | None] = mapped_column(Text, nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     atualizado_em: Mapped[datetime] = mapped_column(
@@ -183,4 +186,22 @@ class WebhookEvento(Base):
     )
     ultima_duplicata_em: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class EstoqueSincronizado(Base):
+    """Último cálculo de estoque de cada SKU: o que o ERP tinha, quanto estava reservado
+    e quanto foi mandado à loja. Vai para o painel (etapa 8) e a reconciliação (etapa 7)."""
+
+    __tablename__ = "estoque_sincronizado"
+
+    sku: Mapped[str] = mapped_column(String(60), primary_key=True)
+    erp_produto_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    saldo_erp: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    reservas: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=0)
+    disponivel: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    situacao: Mapped[str] = mapped_column(String(30), default="sincronizado")
+    detalhe: Mapped[str] = mapped_column(Text, default="")
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

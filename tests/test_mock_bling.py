@@ -188,25 +188,95 @@ def test_saldos_e_lancamento_de_estoque(bling):
         assert est.saldo_total(pid) == esperado
 
 
-def test_pedido_de_venda_baixa_estoque(bling):
-    est = mock.app.state.estado
-    h = _auth(bling)
+def _criar_pedido(bling, h, est, qtd=2):
     pid = _primeiro_produto(est)
-    contato = next(iter(est.contatos))
     resp = bling.post(
         "/Api/v3/pedidos/vendas",
         json={
-            "contato": {"id": contato},
+            "contato": {"id": next(iter(est.contatos))},
             "numeroLoja": "LOJA-1",
-            "itens": [{"produto": {"id": pid}, "quantidade": 2, "valor": 49.9}],
+            "itens": [{"produto": {"id": pid}, "quantidade": qtd, "valor": 49.9}],
         },
         headers=h,
     )
     assert resp.status_code == 201
-    assert est.saldo_total(pid) == 10
-    pedido = est.pedidos[resp.json()["data"]["id"]]
-    assert pedido["total"] == pytest.approx(99.8)
-    assert pedido["numeroLoja"] == "LOJA-1"
+    return pid, resp.json()["data"]["id"]
+
+
+def test_pedido_em_aberto_nao_baixa_estoque_como_no_bling_real(bling):
+    est = mock.app.state.estado
+    h = _auth(bling)
+    produto, pedido_id = _criar_pedido(bling, h, est)
+    assert est.saldo_total(produto) == 12  # igual à conta real de teste
+    pedido = est.pedidos[pedido_id]
+    assert pedido["total"] == pytest.approx(99.8) and pedido["numeroLoja"] == "LOJA-1"
+
+
+def test_atendido_lanca_estoque_e_cancelado_devolve(bling):
+    est = mock.app.state.estado
+    h = _auth(bling)
+    produto, pedido_id = _criar_pedido(bling, h, est)
+
+    est.janelas.clear()
+    assert (
+        bling.patch(f"/Api/v3/pedidos/vendas/{pedido_id}/situacoes/9", headers=h).status_code == 204
+    )
+    assert est.saldo_total(produto) == 10
+    est.janelas.clear()
+    bling.patch(
+        f"/Api/v3/pedidos/vendas/{pedido_id}/situacoes/9", headers=h
+    )  # de novo: não baixa 2x
+    assert est.saldo_total(produto) == 10
+
+    est.janelas.clear()
+    bling.patch(f"/Api/v3/pedidos/vendas/{pedido_id}/situacoes/12", headers=h)
+    assert est.saldo_total(produto) == 12
+    assert est.pedidos[pedido_id]["situacao"]["id"] == 12
+
+
+def test_situacao_inexistente_e_pedido_inexistente(bling):
+    est = mock.app.state.estado
+    h = _auth(bling)
+    _, pedido_id = _criar_pedido(bling, h, est)
+    est.janelas.clear()
+    assert (
+        bling.patch(f"/Api/v3/pedidos/vendas/{pedido_id}/situacoes/77", headers=h).status_code
+        == 400
+    )
+    est.janelas.clear()
+    assert bling.patch("/Api/v3/pedidos/vendas/1/situacoes/9", headers=h).status_code == 404
+
+
+def test_modo_em_que_o_pedido_ja_baixa_estoque():
+    est = Estado(semente=1, pedido_baixa_estoque=True)
+    produto = sorted(est.produtos)[0]
+    est.criar_pedido(
+        {
+            "contato": {"id": next(iter(est.contatos))},
+            "itens": [{"produto": {"id": produto}, "quantidade": 2, "valor": 1}],
+        }
+    )
+    assert est.saldo_total(produto) == 10
+
+
+def test_alterar_preco_do_produto(bling):
+    est = mock.app.state.estado
+    h = _auth(bling)
+    produto = _primeiro_produto(est)
+    assert (
+        bling.put(f"/Api/v3/produtos/{produto}", json={"preco": 59.9}, headers=h).status_code == 200
+    )
+    assert est.produtos[produto]["preco"] == 59.9
+    est.janelas.clear()
+    assert bling.put("/Api/v3/produtos/1", json={"preco": 1}, headers=h).status_code == 404
+
+
+def test_situacoes_do_modulo_de_vendas(bling):
+    h = _auth(bling)
+    modulo = bling.get("/Api/v3/situacoes/modulos", headers=h).json()["data"][0]
+    mock.app.state.estado.janelas.clear()
+    situacoes = bling.get(f"/Api/v3/situacoes/modulos/{modulo['id']}", headers=h).json()["data"]
+    assert {s["id"] for s in situacoes} >= {6, 9, 12}
 
 
 def test_pedido_com_produto_inexistente_lista_o_campo(bling):

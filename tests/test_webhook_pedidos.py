@@ -3,7 +3,15 @@ import pytest
 from app.config import get_settings
 from app.fila import worker
 from app.models import Pedido, Tarefa
-from tests.ajuda_fila import ErpFalso, client, enviar_webhook, eventos, pedido_da_loja
+from tests.ajuda_fila import (
+    ErpFalso,
+    client,
+    drenar,
+    enviar_webhook,
+    eventos,
+    pedido_da_loja,
+    tarefas_de,
+)
 
 
 @pytest.fixture
@@ -32,6 +40,7 @@ def test_worker_envia_o_pedido(session, erp):
     assert detalhe["status"] == "enviado" and detalhe["erp_pedido_id"] == 7001
     assert detalhe["total"] == "118.90"
     assert eventos(pid) == ["recebido", "enviando", "enviado"]
+    drenar()  # recálculos de estoque das 2 SKUs
     assert worker.processar_uma() is False  # fila vazia
 
 
@@ -57,7 +66,7 @@ def test_mesmo_pedido_duas_vezes_gera_um_pedido_e_uma_tarefa(session, erp):
     assert segundo.status_code == 200 and segundo.json()["duplicado"] is True
     assert segundo.json()["pedido_id"] == primeiro.json()["pedido_id"]
     assert session.query(Pedido).count() == 1
-    assert session.query(Tarefa).count() == 1
+    assert tarefas_de("enviar_pedido") == 1
 
 
 def test_caches_evitam_buscar_sku_e_criar_contato_de_novo(session, erp):

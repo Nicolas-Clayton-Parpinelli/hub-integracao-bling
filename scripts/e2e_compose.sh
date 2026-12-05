@@ -3,8 +3,15 @@
 # 1-4: login OAuth2 completo no Bling falso, do jeito que um navegador faria;
 # 5-6: compra na loja; o worker da fila cria o pedido no Bling falso;
 # 7:   com o modo caos ligado (500 e 429), a fila tenta de novo e se recupera sozinha;
-# 8:   o Bling falso entrega cada aviso 50 vezes: o hub guarda 1 e descarta 49 de cada.
+# 8:   o Bling falso entrega cada aviso 50 vezes: o hub guarda 1 e descarta 49;
+# 9:   estoque: o Bling não baixa pedido em aberto, e mesmo assim a loja não "devolve" as vendas.
 set -euo pipefail
+
+contem() {  # baixa a página inteira antes de procurar (um "curl | grep -q" quebra com pipefail)
+  local pagina
+  pagina=$(curl -sf "$1")
+  grep -q "$2" <<<"$pagina"
+}
 
 HUB=http://localhost:8000
 BLING=http://localhost:8001
@@ -14,11 +21,11 @@ autorizar=$(curl -sf -o /dev/null -w '%{redirect_url}' "$HUB/bling/login")
 echo "1. /bling/login redirecionou para: ${autorizar%%\?*}"
 state=$(python3 -c "import sys,urllib.parse as u; print(u.parse_qs(u.urlparse(sys.argv[1]).query)['state'][0])" "$autorizar")
 
-curl -sf "$autorizar" | grep -q "Autorizar"
+contem "$autorizar" "Autorizar"
 callback=$(curl -sf -o /dev/null -w '%{redirect_url}' -X POST --data-urlencode "state=$state" "$BLING/Api/v3/oauth/authorize/aprovar")
 echo "2. Bling falso aprovou e devolveu para: ${callback%%\?*}"
 
-curl -sf "$callback" | grep -q "Bling conectado"
+contem "$callback" "Bling conectado"
 echo "3. Callback trocou o code pelos tokens"
 
 curl -sf "$HUB/bling/status" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['conectado'], d; print('4. /bling/status:', d)"
@@ -26,7 +33,7 @@ curl -sf "$HUB/bling/status" | python3 -c "import json,sys; d=json.load(sys.stdi
 destino=$(curl -sf -o /dev/null -w '%{redirect_url}' -X POST "$LOJA/checkout" \
   --data-urlencode "qtd_TESTE-CANECA=2" --data-urlencode "nome=Cliente CI" \
   --data-urlencode "email=ci@exemplo.com" --data-urlencode "documento=12345678909")
-curl -sf "$destino" | grep -q "Pedido entregue ao hub"
+contem "$destino" "Pedido entregue ao hub"
 echo "5. Loja fechou a compra e o hub confirmou: $destino"
 
 esperar_enviado() {  # espera o worker: até 60 s
@@ -85,7 +92,7 @@ for _ in $(seq 1 30); do  # os avisos saem do Bling falso em segundo plano
   if python3 -c "
 import json, sys
 a, d = json.loads(sys.argv[1]), json.loads(sys.argv[2])
-sys.exit(0 if d['unicos'] - a['unicos'] >= 2 and d['descartados_por_duplicidade'] - a['descartados_por_duplicidade'] >= 98 else 1)" "$antes" "$depois"; then
+sys.exit(0 if d['unicos'] - a['unicos'] >= 1 and d['descartados_por_duplicidade'] - a['descartados_por_duplicidade'] >= 49 else 1)" "$antes" "$depois"; then
     break
   fi
   sleep 1
@@ -95,6 +102,18 @@ import json, sys
 a, d = json.loads(sys.argv[1]), json.loads(sys.argv[2])
 unicos = d['unicos'] - a['unicos']
 descartados = d['descartados_por_duplicidade'] - a['descartados_por_duplicidade']
-assert (unicos, descartados) == (2, 98), (unicos, descartados)
-print(f'8. Bling falso mandou 2 avisos x 50 cópias: hub guardou {unicos} e descartou {descartados}')" "$antes" "$depois"
+# Pedido em aberto não baixa estoque no Bling: a compra gera 1 aviso (order.created).
+assert (unicos, descartados) == (1, 49), (unicos, descartados)
+print(f'8. Bling falso mandou 1 aviso x 50 cópias: hub guardou {unicos} e descartou {descartados}')" "$antes" "$depois"
 curl -sf -X DELETE "$BLING/_caos" >/dev/null
+
+esperar_fila_vazia
+curl -sf "$HUB/estoque" | python3 -c "
+import json, sys
+e = {x['sku']: x for x in json.load(sys.stdin)}
+# Vendas: 2 + 1 canecas e 1 camiseta, todos pedidos em aberto (o Bling falso não baixou).
+assert e['TESTE-CANECA']['saldo_erp'] == '25.000' and e['TESTE-CANECA']['disponivel'] == 22, e['TESTE-CANECA']
+assert e['TESTE-CAM-P']['saldo_erp'] == '12.000' and e['TESTE-CAM-P']['disponivel'] == 11, e['TESTE-CAM-P']
+print('9. Estoque: Bling com 25 e 12, pedidos em aberto reservados -> loja com 22 e 11')"
+contem "$LOJA/" "22 em estoque"
+contem "$LOJA/" "11 em estoque"

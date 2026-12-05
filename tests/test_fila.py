@@ -16,11 +16,20 @@ from app.models import Pedido, Tarefa
 from tests.ajuda_fila import (
     ErpFalso,
     client,
-    enviar_webhook,
+    descartar_recalculos,
     eventos,
     pedido_da_loja,
     vencer_esperas,
 )
+from tests.ajuda_fila import enviar_webhook as _enviar_webhook
+
+
+def enviar_webhook(dados):
+    """Estes testes são da fila de ENVIO: os recálculos de estoque saem do caminho."""
+    resp = _enviar_webhook(dados)
+    descartar_recalculos()
+    return resp
+
 
 ADMIN = {"X-Admin-Token": "admin-teste"}
 
@@ -143,13 +152,9 @@ def test_rotas_de_admin_exigem_token(session, erp, monkeypatch):
 
 
 def test_resumo_da_fila(session, erp):
-    enviar_webhook(pedido_da_loja())
-    assert client.get("/fila").json() == {
-        "pendente": 1,
-        "executando": 0,
-        "concluida": 0,
-        "morta": 0,
-    }
+    _enviar_webhook(pedido_da_loja())  # 1 envio + 1 recálculo por SKU (2 SKUs)
+    resumo = client.get("/fila").json()
+    assert resumo == {"pendente": 3, "executando": 0, "concluida": 0, "morta": 0}
 
 
 # --- token -------------------------------------------------------------------------
@@ -218,7 +223,8 @@ def test_quatro_workers_ao_mesmo_tempo_nunca_repetem_tarefa(session, erp):
 
     assert sorted(executadas) == sorted(set(executadas)) and len(executadas) == 20
     assert erp.criacoes == 20
-    assert client.get("/fila").json()["concluida"] == 20
+    with Session(get_engine()) as s:
+        assert s.query(Tarefa).filter_by(tipo="enviar_pedido", status="concluida").count() == 20
 
 
 def test_tarefa_vencida_reivindicada_so_uma_vez(session, erp):

@@ -54,16 +54,18 @@ def test_aviso_tem_envelope_e_assinatura_do_bling():
     assert assinatura_valida(SEGREDO, corpo, cab["X-Bling-Signature-256"])
 
 
-def test_pedido_gera_aviso_de_pedido_e_de_estoque():
+def test_pedido_gera_aviso_e_atendido_gera_aviso_de_estoque():
     est, emissor, carteiro, _ = _montar()
     pid = sorted(est.produtos)[0]
     est.criar_pedido(
         {"contato": {"id": next(iter(est.contatos))}, "numeroLoja": "LOJA-9",
          "itens": [{"produto": {"id": pid}, "quantidade": 1, "valor": 10}]}
     )  # fmt: skip
+    pedido = next(iter(est.pedidos))
+    est.mudar_situacao(pedido, 9)  # Atendido: lança o estoque
     emissor.entregar_pendentes()
     eventos = [json.loads(c)["event"] for c, _ in carteiro.entregas]
-    assert eventos == ["order.created", "stock.updated"]
+    assert eventos == ["order.created", "stock.updated", "order.updated"]
 
 
 def test_modo_repetir_e_fora_de_ordem():

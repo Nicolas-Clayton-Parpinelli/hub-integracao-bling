@@ -45,3 +45,17 @@ def test_campos_faltando():
     assert not verificar("s3gredo", CORPO, "", "", agora=0)
     assert not verificar("", CORPO, "1", "sha256=x", agora=1)
     assert not verificar("s3gredo", CORPO, "abc", "sha256=x", agora=1)
+
+
+def test_assinatura_de_um_sentido_nao_vale_no_outro():
+    h = assinar(
+        "s3gredo", CORPO, 1_000_000, contexto="hub->loja PUT /api/produtos/X", prefixo="X-Hub"
+    )
+    ts, sig = h["X-Hub-Timestamp"], h["X-Hub-Assinatura"]
+    assert verificar(
+        "s3gredo", CORPO, ts, sig, agora=1_000_000, contexto="hub->loja PUT /api/produtos/X"
+    )
+    assert not verificar("s3gredo", CORPO, ts, sig, agora=1_000_000)  # loja->hub
+    assert not verificar(
+        "s3gredo", CORPO, ts, sig, agora=1_000_000, contexto="hub->loja PUT /api/produtos/Y"
+    )

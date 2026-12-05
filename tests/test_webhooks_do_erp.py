@@ -14,7 +14,7 @@ from app.fila import fila, worker
 from app.main import app
 from app.mock_bling.webhooks import assinar
 from app.models import Pedido, Tarefa, WebhookEvento
-from tests.ajuda_fila import ErpFalso, client, enviar_webhook, eventos, pedido_da_loja
+from tests.ajuda_fila import ErpFalso, client, drenar, enviar_webhook, eventos, pedido_da_loja
 
 SEGREDO_REAL = "segredo-teste"  # BLING_CLIENT_SECRET dos testes (conftest)
 
@@ -111,7 +111,7 @@ def test_corpo_malformado_mas_assinado_responde_2xx_e_registra(session, erp):
     assert _contar(Tarefa) == 0
 
 
-@pytest.mark.parametrize("evento", ["invoice.created", "product.updated"])
+@pytest.mark.parametrize("evento", ["invoice.created", "consumer_invoice.updated"])
 def test_evento_sem_tratamento_responde_2xx_e_fica_ignorado(session, erp, evento):
     r = postar(envelope(evento, id=9))
     assert r.status_code == 200 and r.json()["status"] == "ignorado"
@@ -154,7 +154,7 @@ def test_avisos_fora_de_ordem_levam_ao_estado_atual_do_erp(session, erp):
     assert erp.leituras_de_saldo == 1
     for ev in ("ev-novo", "ev-velho"):
         assert _evento(ev).status == "processado"
-        assert _evento(ev).detalhe == "Saldo atual no ERP: 7"  # o real, não o do aviso
+        assert _evento(ev).detalhe.startswith("ERP 7 ")  # o saldo real, não o do aviso
 
 
 def test_aviso_que_chega_durante_a_releitura_ganha_outra_tarefa(session, erp):
@@ -166,7 +166,7 @@ def test_aviso_que_chega_durante_a_releitura_ganha_outra_tarefa(session, erp):
     assert _evento("ev-b").status == "enfileirado"  # NÃO agrupado: senão a mudança se perderia
     assert _contar(Tarefa, status="pendente") == 1
     assert _contar(Tarefa, status="executando") == 1
-    assert em_execucao.chave == "estoque:501"
+    assert em_execucao.chave == "estoque:id:501"  # sem cache do SKU ainda: chave pelo id
 
 
 # --- pedidos ----------------------------------------------------------------------
@@ -174,9 +174,9 @@ def test_aviso_que_chega_durante_a_releitura_ganha_outra_tarefa(session, erp):
 
 def test_eco_do_pedido_criado_pelo_hub_vai_para_a_linha_do_tempo(session, erp):
     pid = enviar_webhook(pedido_da_loja("LOJA-000001")).json()["pedido_id"]
-    worker.processar_uma()  # o hub cria o pedido 7001 no ERP
+    drenar()  # o hub cria o pedido 7001 no ERP
     postar(envelope("order.created", event_id="ev-eco", id=7001, numeroLoja="LOJA-000001"))
-    worker.processar_uma()
+    drenar()
 
     assert _contar(Pedido) == 1  # nunca vira um pedido novo
     assert eventos(pid)[-1] == "confirmado_no_erp"
@@ -191,10 +191,10 @@ def test_pedido_que_nao_veio_do_hub_e_ignorado(session, erp):
 
 def test_pedido_excluido_no_erp(session, erp):
     pid = enviar_webhook(pedido_da_loja("LOJA-000001")).json()["pedido_id"]
-    worker.processar_uma()
+    drenar()
     erp.pedidos.clear()  # excluído no Bling
     postar(envelope("order.deleted", event_id="ev-del", id=7001))
-    worker.processar_uma()
+    drenar()
     assert eventos(pid)[-1] == "excluido_no_erp"
 
 

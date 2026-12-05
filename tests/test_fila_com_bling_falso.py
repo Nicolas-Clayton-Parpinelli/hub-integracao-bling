@@ -92,7 +92,9 @@ def test_refresh_do_token_no_meio_da_tarefa_nao_libera_a_tarefa(session, bling):
             token_store.carregar(s, "bling-falso").refresh_token != refresh_antes
         )  # renovou mesmo
         assert s.get(Pedido, pid).status == "enviado"
-    assert vista_por_outro_worker == [None]  # a tarefa continuou reservada durante o refresh
+    # A tarefa de envio continuou reservada durante o refresh: o outro worker não a pegou
+    # (pode ter pegado um recálculo de estoque, que é outra tarefa).
+    assert all(v is None or v.tipo != "enviar_pedido" for v in vista_por_outro_worker)
     assert len(_pedidos_no_mock(bling["estado"], "LOJA-000101")) == 1
 
 
