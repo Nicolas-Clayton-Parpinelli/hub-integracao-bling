@@ -18,6 +18,9 @@ Pela documentação do Bling (`developer.bling.com.br/webhooks`):
 ## Decisão
 
 1. **A rota só confere, grava e enfileira.** Nada de chamar o ERP ali: responde em milissegundos.
+   A parte que fala com o banco roda numa thread (`run_in_threadpool`): no laço de eventos, 50 avisos
+   simultâneos seriam atendidos um depois do outro e, com um banco remoto, passariam dos 5 s
+   (há um teste que mede isso com um banco lento simulado).
 2. **Quando responder erro.** 401 só para assinatura errada; 5xx só se o banco cair (tentar de
    novo resolve). Duplicado, evento sem tratamento e corpo assinado mas malformado recebem **2xx**
    e ficam registrados com o motivo: repetir não conserta, e um erro faria o Bling desativar o webhook.
@@ -29,6 +32,8 @@ Pela documentação do Bling (`developer.bling.com.br/webhooks`):
 5. **Aviso é só um sinal de "o recurso X mudou".** O worker **relê o estado atual na API**
    (`/pedidos/vendas/{id}`, `/estoques/saldos`) em vez de confiar no conteúdo e na ordem dos avisos.
    Avisos atrasados, fora de ordem ou repetidos levam ao mesmo resultado: o estado de agora.
+   Se um evento conhecido chegar sem o ID onde esperamos, ele fica com status `sem_id` (e não
+   "ignorado"), para o formato real ser conferido logo na primeira entrega.
 6. **Agrupar na fila só o que está esperando.** Uma releitura por recurso pendente (índice único
    parcial em `tarefas(tipo, chave)` onde `status = 'pendente'`). Um aviso que chega **durante** a
    releitura ganha outra tarefa; agrupá-lo com a que está rodando perderia a última mudança.
@@ -50,3 +55,20 @@ Pela documentação do Bling (`developer.bling.com.br/webhooks`):
 - **Conferido só contra o Bling falso:** o Bling real não alcança o `localhost`. O formato da
   assinatura e de `data` segue a documentação; depois do deploy (etapa 9), a primeira entrega real
   será gravada (anonimizada) como fixture e conferida por teste, como foi feito com os pedidos.
+
+## Pendências conhecidas
+
+- **Etapa 8 (painel):** um aviso pode ser marcado como `agrupado` com uma tarefa que já foi
+  reivindicada antes de o aviso ser gravado. O dado fica certo (a releitura vê o estado atual), mas
+  esse aviso não passa para `processado`. O painel vai precisar de uma varredura ou de ligar cada
+  aviso à sua tarefa.
+- **Etapa 9 (deploy):**
+  - o serviço web gratuito do Render dorme depois de 15 minutos sem acesso, e acordar leva mais
+    que 5 s: o primeiro aviso depois de um tempo parado vai falhar e depender das novas tentativas
+    do Bling. Decidir no deploy (por exemplo, um "ping" para manter acordado, conferindo antes se
+    cabe nas horas gratuitas e nas regras do Render);
+  - as credenciais padrão do Bling falso (`hub-local` / `segredo-local`) estão no repositório. Na
+    demonstração online, exigir valores próprios por variável de ambiente; senão qualquer pessoa
+    consegue assinar avisos para `/webhooks/bling-falso` (o estrago é pequeno, porque o hub relê a
+    API, mas gasta requisições e polui a linha do tempo);
+  - configurar a aba **Webhooks** do aplicativo no Bling com a URL pública do hub.
