@@ -1,0 +1,117 @@
+"""Worker da fila. Roda como processo separado:  python -m app.fila.worker
+
+Um único worker por instalação: o limite de 3 req/s do Bling é por conta, e o
+limitador do cliente é por processo. Mais workers exigiriam dividir a taxa (ADR 0002).
+"""
+
+import logging
+import signal
+import threading
+
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_engine
+from app.erp.factory import criar_erp_client
+from app.fila import fila
+from app.models import Pedido
+from app.pedidos import servico
+
+log = logging.getLogger("worker")
+
+
+def executar_enviar_pedido(r: fila.Reivindicada) -> None:
+    """Duas sessões: uma para o pedido, outra para o cliente do ERP.
+    A renovação do token faz commit na sessão do ERP sem mexer no pedido."""
+    engine = get_engine()
+    with Session(engine) as trabalho, Session(engine) as sessao_erp:
+        pedido = trabalho.get(Pedido, r.pedido_id)
+        if pedido is None:
+            return
+        servico.enviar_ao_erp(trabalho, pedido, criar_erp_client(sessao_erp), r.tentativa)
+        trabalho.commit()
+
+
+EXECUTORES = {servico.TAREFA_ENVIAR_PEDIDO: executar_enviar_pedido}
+
+STATUS_DO_PEDIDO = {"pendente": "na_fila", "morta": "erro", "pausada": "aguardando_login"}
+
+
+def _registrar_falha(r: fila.Reivindicada, exc: Exception) -> None:
+    tipo = servico.classificar_erro(exc)
+    with Session(get_engine()) as s:
+        decisao = fila.falhar(s, r, str(exc), tipo)
+        if decisao is None:
+            log.warning("tarefa %s: resultado ignorado (lease venceu e outro worker pegou)", r.id)
+            s.rollback()
+            return
+        pedido = s.get(Pedido, r.pedido_id) if r.pedido_id else None
+        if pedido is not None and pedido.status != "enviado":
+            pedido.status = STATUS_DO_PEDIDO[decisao.status]
+            pedido.ultimo_erro = str(exc)
+            if decisao.status == "pendente":
+                detalhe = (
+                    f"tentativa {r.tentativa} falhou ({tipo}): {exc}. "
+                    f"Nova tentativa em {decisao.espera_s:.0f}s"
+                )
+            elif decisao.status == "morta":
+                detalhe = (
+                    f"tentativa {r.tentativa} falhou ({tipo}): {exc}. Foi para a fila de mortos"
+                )
+            else:
+                detalhe = f"{exc}. Aguardando novo login no Bling (sem gastar tentativa)"
+            servico.registrar_evento(s, pedido, f"falha_{tipo}", detalhe)
+        s.commit()
+    log.info("tarefa %s tentativa %s: %s -> %s", r.id, r.tentativa, tipo, decisao.status)
+
+
+def processar_uma() -> bool:
+    """Recolhe leases vencidos, pega uma tarefa e executa. Devolve False se não havia nada."""
+    with Session(get_engine()) as s:
+        devolvidas = fila.recolher_leases_vencidos(s)
+        if devolvidas:
+            log.warning("leases vencidos devolvidos à fila: %s", devolvidas)
+        r = fila.reivindicar(s)
+    if r is None:
+        return False
+
+    try:
+        EXECUTORES[r.tipo](r)
+    except Exception as exc:  # qualquer falha vira decisão da fila, nunca derruba o worker
+        if not isinstance(exc, servico.ErpError):
+            log.exception("erro inesperado na tarefa %s", r.id)
+        _registrar_falha(r, exc)
+        return True
+
+    with Session(get_engine()) as s:
+        if not fila.concluir(s, r):
+            log.warning("tarefa %s concluída, mas o lease já tinha vencido", r.id)
+        s.commit()
+    return True
+
+
+def rodar(parar: threading.Event) -> None:
+    intervalo = get_settings().fila_intervalo_s
+    log.info("worker iniciado (intervalo %.1fs)", intervalo)
+    while not parar.is_set():
+        try:
+            trabalhou = processar_uma()
+        except Exception:
+            log.exception("falha no laço do worker; tentando de novo")
+            trabalhou = False
+        if not trabalhou:
+            parar.wait(intervalo)
+    log.info("worker encerrado")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    parar = threading.Event()
+    # SIGTERM (docker stop) termina a tarefa atual e sai, sem largar nada pela metade.
+    signal.signal(signal.SIGTERM, lambda *_: parar.set())
+    signal.signal(signal.SIGINT, lambda *_: parar.set())
+    rodar(parar)
+
+
+if __name__ == "__main__":
+    main()

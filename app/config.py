@@ -34,6 +34,21 @@ class Settings(BaseSettings):
     # Para onde a loja manda os pedidos (no compose: http://api:8000/...).
     hub_webhook_url: str = "http://localhost:8000/webhooks/loja/pedidos"
 
+    # Tempo máximo de cada chamada ao ERP. Passou disso, a fila trata como falha temporária.
+    erp_timeout_s: float = 20.0
+
+    # Fila de tarefas. Espera entre tentativas: base * 2^(n-1), com teto e variação aleatória.
+    fila_base_s: float = 2.0
+    fila_teto_s: float = 300.0
+    fila_max_tentativas: int = 8
+    fila_piso_429_s: float = 15.0  # depois de um 429, nunca tentar antes disso
+    fila_espera_login_s: float = 300.0  # sem token válido: pausa sem gastar tentativa
+    fila_lease_s: int = 120  # tempo que um worker "segura" a tarefa antes do reaper devolver
+    fila_intervalo_s: float = 1.0  # o worker procura trabalho a cada X segundos quando ociosa
+
+    # Token para as rotas administrativas (reprocessar a fila de mortos).
+    admin_token: str = ""
+
     # Chave Fernet que criptografa os tokens no banco. Gere com:
     # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     token_encryption_key: str = ""

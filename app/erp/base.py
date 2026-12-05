@@ -89,6 +89,12 @@ class ErpClient(ABC):
     def criar_contato(self, cliente: Cliente) -> int: ...
 
     @abstractmethod
+    def buscar_pedido_por_numero_loja(self, numero_loja: str) -> int | None:
+        """Id do pedido no ERP com esse número da loja, ou None.
+        Usado antes de criar: se uma tentativa anterior criou o pedido mas a resposta
+        se perdeu (timeout), a nova tentativa encontra o pedido em vez de duplicar."""
+
+    @abstractmethod
     def criar_pedido_venda(
         self, contato_id: int, itens: list[ItemPedido], numero_loja: str, data: str
     ) -> int: ...

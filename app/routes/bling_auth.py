@@ -4,11 +4,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.erp import bling_oauth, token_store
 from app.erp.base import ErpError
+from app.models import Pedido
 
 router = APIRouter(prefix="/bling", tags=["bling"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -58,6 +60,13 @@ def status(session: SessionDep):
         tokens = token_store.carregar(session, bling_oauth.provider())
     except ErpError as exc:
         return {"conectado": False, "erro": str(exc)}
+    parados = session.scalar(
+        select(func.count()).select_from(Pedido).where(Pedido.status == "aguardando_login")
+    )
     if tokens is None:
-        return {"conectado": False}
-    return {"conectado": True, "token_expira_em": tokens.expires_at.isoformat()}
+        return {"conectado": False, "pedidos_aguardando_login": parados}
+    return {
+        "conectado": True,
+        "token_expira_em": tokens.expires_at.isoformat(),
+        "pedidos_aguardando_login": parados,
+    }

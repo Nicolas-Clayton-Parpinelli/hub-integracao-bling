@@ -38,7 +38,7 @@ def test_callback_completo_conecta(session, monkeypatch):
 
 
 def test_status_sem_conexao(session):
-    assert client.get("/bling/status").json() == {"conectado": False}
+    assert client.get("/bling/status").json() == {"conectado": False, "pedidos_aguardando_login": 0}
 
 
 def test_login_sem_chave_de_criptografia_falha_antes_de_ir_ao_bling(session, monkeypatch):

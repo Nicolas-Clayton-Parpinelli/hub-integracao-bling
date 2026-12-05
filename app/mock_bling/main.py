@@ -317,9 +317,14 @@ def criar_contato(est: Autorizado, dados: ContatoIn):
 
 
 @api.get("/pedidos/vendas")
-def listar_pedidos(est: Autorizado, pagina: int = 1, limite: int = 100):
+def listar_pedidos(request: Request, est: Autorizado, pagina: int = 1, limite: int = 100):
+    filtro = set(request.query_params.getlist("numerosLojas[]"))
     with est.trava:
-        resumo = [{k: v for k, v in p.items() if k != "itens"} for p in est.pedidos.values()]
+        resumo = [
+            {k: v for k, v in p.items() if k != "itens"}
+            for p in est.pedidos.values()
+            if not filtro or p["numeroLoja"] in filtro
+        ]
     return {"data": _pagina(sorted(resumo, key=lambda p: -p["id"]), pagina, limite)}
 
 

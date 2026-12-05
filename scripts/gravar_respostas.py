@@ -61,6 +61,25 @@ def gravar(cliente: BlingClient, nome: str, caminho: str, params=None):
     return dados
 
 
+def conferir_filtro_numero_loja(cliente: BlingClient, numero: str) -> None:
+    """O hub evita pedido duplicado procurando pelo número da loja. Isto confere, na conta
+    real, se o resumo traz o campo numeroLoja e se o filtro numerosLojas[] funciona."""
+    dados = gravar(
+        cliente,
+        "pedidos_vendas_por_numero_loja.json",
+        "/pedidos/vendas",
+        [("numerosLojas[]", numero)],
+    )
+    itens = dados.get("data", []) if isinstance(dados, dict) else []
+    tem_campo = all("numeroLoja" in p for p in itens) and bool(itens)
+    so_o_certo = bool(itens) and all(str(p.get("numeroLoja")) == numero for p in itens)
+    print(f"  conferência ({numero}): {len(itens)} pedido(s) devolvido(s)")
+    print(f"    resumo traz numeroLoja: {'SIM' if tem_campo else 'NÃO'}")
+    print(f"    filtro numerosLojas[] funciona: {'SIM' if so_o_certo else 'NÃO'}")
+    if not (tem_campo and so_o_certo):
+        print("    ATENÇÃO: a proteção contra pedido duplicado precisa de ajuste no Bling real.")
+
+
 def main() -> int:
     DESTINO.mkdir(parents=True, exist_ok=True)
     with Session(get_engine()) as session:
@@ -83,8 +102,11 @@ def main() -> int:
             gravar(cliente, "depositos.json", "/depositos")
             pedidos = gravar(cliente, "pedidos_vendas.json", "/pedidos/vendas", {"limite": 3})
             if pedidos.get("data"):
-                pid = pedidos["data"][0]["id"]
-                gravar(cliente, "pedido_venda_detalhe.json", f"/pedidos/vendas/{pid}")
+                primeiro = pedidos["data"][0]
+                gravar(cliente, "pedido_venda_detalhe.json", f"/pedidos/vendas/{primeiro['id']}")
+                conferir_filtro_numero_loja(cliente, primeiro.get("numeroLoja") or "LOJA-000001")
+            else:
+                print("  aviso: nenhum pedido na conta; faça uma compra na loja e rode de novo.")
             gravar(cliente, "contatos.json", "/contatos", {"limite": 2})
             gravar(cliente, "erro_404.json", "/produtos/1")
         except ErpError as exc:

@@ -147,3 +147,18 @@ def test_produtos_mais_novos_primeiro_como_no_bling(ambiente):
     cliente, _ = ambiente
     ids = [p.id for p in cliente.listar_produtos()]
     assert ids == sorted(ids, reverse=True)
+
+
+def test_busca_pedido_pelo_numero_da_loja(ambiente):
+    from decimal import Decimal
+
+    from app.erp.base import Cliente, ItemPedido
+
+    cliente, est = ambiente
+    assert cliente.buscar_pedido_por_numero_loja("LOJA-000009") is None
+    caneca = cliente.buscar_produto_por_codigo("TESTE-CANECA")
+    contato = cliente.criar_contato(Cliente("Ana", "", ""))
+    item = ItemPedido(caneca.id, "TESTE-CANECA", "Caneca", Decimal(1), Decimal("34.50"))
+    criado = cliente.criar_pedido_venda(contato, [item], "LOJA-000009", "2026-12-05")
+    cliente.criar_pedido_venda(contato, [item], "LOJA-000010", "2026-12-05")
+    assert cliente.buscar_pedido_por_numero_loja("LOJA-000009") == criado
