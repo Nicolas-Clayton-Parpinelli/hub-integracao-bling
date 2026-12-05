@@ -252,3 +252,42 @@ def test_status_do_pedido_nao_volta_atras_depois_de_enviado(session, erp):
         s.commit()
     worker.processar_uma()
     assert erp.criacoes == 1 and _pedido(session, pid).status == "enviado"
+
+
+def test_worker_atrasado_nao_sobrescreve_depois_de_reprocessar(session, erp):
+    """A sequência que quebraria o fencing se ele usasse 'tentativas' (que volta a zero):
+    A pega e trava; o lease vence; B pega e a tarefa morre; admin reprocessa; C pega
+    (tentativa 1 de novo). A acorda com 'tentativa 1': precisa ser ignorado."""
+    pid = enviar_webhook(pedido_da_loja()).json()["pedido_id"]
+    vencer_lease = text("UPDATE tarefas SET lease_ate = now() - interval '1 second'")
+
+    with Session(get_engine()) as s:
+        a = fila.reivindicar(s)
+    with get_engine().begin() as c:
+        c.execute(vencer_lease)
+    with Session(get_engine()) as s:
+        fila.recolher_leases_vencidos(s)
+        b = fila.reivindicar(s)
+        assert fila.falhar(s, b, "SKU inexistente", "permanente").status == "morta"
+        s.commit()
+
+    tarefa_id = _tarefa(session, pid).id
+    assert client.post(f"/fila/tarefas/{tarefa_id}/reprocessar", headers=ADMIN).status_code == 200
+    with Session(get_engine()) as s:
+        c_ = fila.reivindicar(s)
+    assert c_.tentativa == a.tentativa == 1  # mesma "tentativa"...
+    assert c_.execucao != a.execucao  # ...mas execuções diferentes
+
+    with Session(get_engine()) as s:
+        assert fila.concluir(s, a) is False  # A, atrasado, é ignorado
+        assert fila.falhar(s, a, "atrasado", "temporario") is None
+        assert fila.concluir(s, c_) is True  # C, o atual, grava
+        s.commit()
+    assert _tarefa(session, pid).status == "concluida"
+
+
+def test_data_do_pedido_no_horario_de_brasilia(session, erp):
+    from app.pedidos.servico import _data_do_pedido
+
+    p = Pedido(criado_em=datetime(2026, 12, 6, 2, 30, tzinfo=UTC))  # 23:30 do dia 5 em Brasília
+    assert _data_do_pedido(p) == "2026-12-05"

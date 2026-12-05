@@ -22,6 +22,7 @@ def upgrade() -> None:
         sa.Column("pedido_id", sa.Integer(), nullable=True),
         sa.Column("status", sa.String(length=20), server_default="pendente", nullable=False),
         sa.Column("tentativas", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("execucao", sa.Integer(), server_default="0", nullable=False),
         sa.Column(
             "proxima_execucao",
             sa.DateTime(timezone=True),

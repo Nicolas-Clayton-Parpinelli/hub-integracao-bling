@@ -25,7 +25,8 @@ class Reivindicada:
     id: int
     tipo: str
     pedido_id: int | None
-    tentativa: int  # também é o "token de fencing": só quem tem a tentativa atual grava o resultado
+    tentativa: int
+    execucao: int  # token de fencing: só quem tem a execução atual grava o resultado
 
 
 def enfileirar(session: Session, tipo: str, pedido_id: int | None) -> Tarefa | None:
@@ -63,6 +64,7 @@ def reivindicar(session: Session) -> Reivindicada | None:
             UPDATE tarefas
                SET status = 'executando',
                    tentativas = tentativas + 1,
+                   execucao = execucao + 1,
                    lease_ate = now() + :lease,
                    atualizado_em = now()
              WHERE id = (
@@ -71,7 +73,7 @@ def reivindicar(session: Session) -> Reivindicada | None:
                     ORDER BY proxima_execucao, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 1)
-         RETURNING id, tipo, pedido_id, tentativas
+         RETURNING id, tipo, pedido_id, tentativas, execucao
             """
         ),
         {"lease": lease},
@@ -79,7 +81,7 @@ def reivindicar(session: Session) -> Reivindicada | None:
     session.commit()
     if linha is None:
         return None
-    return Reivindicada(linha.id, linha.tipo, linha.pedido_id, linha.tentativas)
+    return Reivindicada(linha.id, linha.tipo, linha.pedido_id, linha.tentativas, linha.execucao)
 
 
 def recolher_leases_vencidos(session: Session) -> list[int]:
@@ -98,7 +100,7 @@ def _travar_se_atual(session: Session, r: Reivindicada) -> Tarefa | None:
     """Fencing: se o lease venceu e outro worker já pegou a tarefa, este resultado é ignorado."""
     return session.scalars(
         select(Tarefa)
-        .where(Tarefa.id == r.id, Tarefa.status == "executando", Tarefa.tentativas == r.tentativa)
+        .where(Tarefa.id == r.id, Tarefa.status == "executando", Tarefa.execucao == r.execucao)
         .with_for_update()
     ).first()
 

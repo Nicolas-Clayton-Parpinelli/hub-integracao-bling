@@ -131,6 +131,9 @@ class Tarefa(Base):
     )
     status: Mapped[str] = mapped_column(String(20), default="pendente", server_default="pendente")
     tentativas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Só aumenta (a cada reivindicação). É o token de fencing: "tentativas" pode voltar
+    # (pausa por login, reprocessamento) e por isso não serve para isso.
+    execucao: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     proxima_execucao: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
