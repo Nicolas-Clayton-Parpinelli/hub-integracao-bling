@@ -196,3 +196,58 @@ def test_pedido_excluido_no_erp(session, erp):
     postar(envelope("order.deleted", event_id="ev-del", id=7001))
     worker.processar_uma()
     assert eventos(pid)[-1] == "excluido_no_erp"
+
+
+@pytest.mark.parametrize(
+    ("evento", "dados"),
+    [
+        ("stock.updated", {"saldo": 3}),
+        ("order.updated", {"numero": 5}),
+        ("stock.updated", {"produto": "x"}),
+    ],
+)
+def test_evento_conhecido_sem_id_fica_com_status_proprio(session, erp, evento, dados):
+    r = postar(envelope(evento, event_id="ev-semid", **dados))
+    assert r.status_code == 200 and r.json()["status"] == "sem_id"
+    assert "ID" in _evento("ev-semid").detalhe
+    assert _contar(Tarefa) == 0
+
+
+def test_avisos_simultaneos_nao_esperam_uns_pelos_outros(session, erp, monkeypatch):
+    """Um cliente só, num laço de eventos só (como o uvicorn). Se a parte do banco rodasse
+    no laço, 8 avisos lentos levariam 8 x 0,3 s; em threads, cerca de 0,3 s."""
+    import asyncio
+    import time
+
+    import httpx2
+
+    from app.webhooks import recebimento
+
+    original = recebimento.registrar
+
+    def lento(*args, **kwargs):
+        time.sleep(0.3)  # simula um banco remoto lento
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(recebimento, "registrar", lento)
+
+    async def enviar_todos():
+        transporte = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(transport=transporte, base_url="http://hub") as c:
+            corpos = [json.dumps(envelope(event_id=f"ev-par-{n}")).encode() for n in range(8)]
+            return await asyncio.gather(
+                *[
+                    c.post(
+                        "/webhooks/bling",
+                        content=b,
+                        headers={"X-Bling-Signature-256": assinar(SEGREDO_REAL, b)},
+                    )
+                    for b in corpos
+                ]
+            )
+
+    inicio = time.perf_counter()
+    respostas = asyncio.run(enviar_todos())
+    duracao = time.perf_counter() - inicio
+    assert [r.status_code for r in respostas] == [200] * 8
+    assert duracao < 1.2, f"{duracao:.2f}s: os avisos foram atendidos um depois do outro"
