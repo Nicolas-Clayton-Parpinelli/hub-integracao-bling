@@ -1,7 +1,7 @@
 {
   "error": {
     "type": "RESOURCE_NOT_FOUND",
-    "message": "Recurso não encontrado",
-    "description": "O recurso requisitado não foi encontrado."
+    "message": "Não encontrado.",
+    "description": "O recurso requisitado não foi encontrado. Verifique se o endpoint solicitado está correto ou se o ID informado realmente existe no sistema."
   }
 }

@@ -1,6 +1,49 @@
 {
   "data": [
-    {"id": 16559856843, "idProdutoPai": 0, "nome": "<anonimizado>", "codigo": "SKU-001", "preco": 49.9, "tipo": "P", "situacao": "A", "formato": "S", "descricaoCurta": "<anonimizado>", "imagemURL": "", "estoque": {"saldoVirtualTotal": 10}},
-    {"id": 16559856844, "idProdutoPai": 0, "nome": "<anonimizado>", "codigo": "SKU-002", "preco": 129, "tipo": "P", "situacao": "A", "formato": "S", "descricaoCurta": "<anonimizado>", "imagemURL": "", "estoque": {"saldoVirtualTotal": 0}}
+    {
+      "id": 16745555334,
+      "nome": "<anonimizado>",
+      "codigo": "TESTE-BONE",
+      "preco": 59,
+      "precoCusto": 0,
+      "estoque": {
+        "saldoVirtualTotal": 0
+      },
+      "tipo": "P",
+      "situacao": "A",
+      "formato": "S",
+      "descricaoCurta": "",
+      "imagemURL": ""
+    },
+    {
+      "id": 16745555167,
+      "nome": "<anonimizado>",
+      "codigo": "TESTE-CANECA",
+      "preco": 34.5,
+      "precoCusto": 0,
+      "estoque": {
+        "saldoVirtualTotal": 25
+      },
+      "tipo": "P",
+      "situacao": "A",
+      "formato": "S",
+      "descricaoCurta": "",
+      "imagemURL": ""
+    },
+    {
+      "id": 16745554520,
+      "nome": "<anonimizado>",
+      "codigo": "TESTE-CAM-P",
+      "preco": 49.9,
+      "precoCusto": 0,
+      "estoque": {
+        "saldoVirtualTotal": 12
+      },
+      "tipo": "P",
+      "situacao": "A",
+      "formato": "S",
+      "descricaoCurta": "",
+      "imagemURL": ""
+    }
   ]
 }
