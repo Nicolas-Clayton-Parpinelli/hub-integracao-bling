@@ -49,17 +49,26 @@ class Resultado:
     status: str
 
 
+class SemIdDoRecurso(ValueError):
+    """Evento que o hub trata, mas sem o ID onde esperávamos: formato diferente do previsto.
+    Fica com status próprio ('sem_id') para aparecer na primeira entrega real (etapa 9)."""
+
+
 def _alvo(evento: str, dados: dict) -> tuple[str, str] | None:
     """Que recurso mudou: devolve (tipo de tarefa, chave) ou None se o evento não nos interessa.
     O conteúdo de 'data' só é usado para achar o ID; o estado é relido da API depois."""
     recurso = evento.split(".", 1)[0]
     if recurso == "order":
         pid = dados.get("id")
-        return (TAREFA_ATUALIZAR_PEDIDO, f"pedido:{int(pid)}") if pid else None
+        if not pid:
+            raise SemIdDoRecurso(f"'{evento}' sem 'data.id'")
+        return TAREFA_ATUALIZAR_PEDIDO, f"pedido:{int(pid)}"
     if recurso in ("stock", "virtual_stock"):
         produto = dados.get("produto") or {}
-        pid = produto.get("id") or dados.get("idProduto")
-        return (TAREFA_SINCRONIZAR_ESTOQUE, f"estoque:{int(pid)}") if pid else None
+        pid = (produto.get("id") if isinstance(produto, dict) else None) or dados.get("idProduto")
+        if not pid:
+            raise SemIdDoRecurso(f"'{evento}' sem 'data.produto.id' nem 'data.idProduto'")
+        return TAREFA_SINCRONIZAR_ESTOQUE, f"estoque:{int(pid)}"
     return None
 
 
@@ -90,10 +99,12 @@ def registrar(session: Session, provider: str, corpo: bytes) -> Resultado:
         else:
             try:
                 alvo = _alvo(evento, dados)
-            except (TypeError, ValueError):
+                if alvo is None:
+                    status, detalhe = "ignorado", "Evento sem tratamento nesta versão do hub"
+            except (SemIdDoRecurso, TypeError, ValueError) as exc:
                 alvo = None
-            if alvo is None:
-                status, detalhe = "ignorado", "Evento sem tratamento nesta versão do hub"
+                status = "sem_id"
+                detalhe = f"Evento conhecido, mas o ID não está onde o hub espera: {exc}"
 
     novo_id = session.scalar(
         insert(WebhookEvento)
