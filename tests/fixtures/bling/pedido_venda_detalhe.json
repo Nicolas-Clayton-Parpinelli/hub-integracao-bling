@@ -1,0 +1,139 @@
+{
+  "data": {
+    "id": 27621915790,
+    "numero": 1,
+    "numeroLoja": "LOJA-000001",
+    "data": "2026-12-05",
+    "dataSaida": "0000-00-00",
+    "dataPrevista": "0000-00-00",
+    "totalProdutos": 118.9,
+    "total": 118.9,
+    "contato": {
+      "id": 18568973402,
+      "nome": "<anonimizado>",
+      "tipoPessoa": "F",
+      "numeroDocumento": "<anonimizado>"
+    },
+    "situacao": {
+      "id": 6,
+      "valor": 0
+    },
+    "loja": {
+      "id": 0,
+      "unidadeNegocio": {
+        "id": 0
+      }
+    },
+    "numeroPedidoCompra": "",
+    "outrasDespesas": 0,
+    "observacoes": "",
+    "observacoesInternas": "",
+    "desconto": {
+      "valor": 0,
+      "unidade": "REAL"
+    },
+    "categoria": {
+      "id": 14752677997
+    },
+    "notaFiscal": {
+      "id": 0
+    },
+    "tributacao": {
+      "totalICMS": 0,
+      "totalIPI": 0
+    },
+    "itens": [
+      {
+        "id": 20292784303,
+        "codigo": "TESTE-CAM-P",
+        "unidade": "UN",
+        "quantidade": 1,
+        "desconto": 0,
+        "valor": 49.9,
+        "aliquotaIPI": 0,
+        "descricao": "Camiseta Teste P",
+        "descricaoDetalhada": "",
+        "produto": {
+          "id": 16745554520
+        },
+        "comissao": {
+          "base": 0,
+          "aliquota": 0,
+          "valor": 0
+        },
+        "naturezaOperacao": {
+          "id": 0
+        }
+      },
+      {
+        "id": 20292784304,
+        "codigo": "TESTE-CANECA",
+        "unidade": "UN",
+        "quantidade": 2,
+        "desconto": 0,
+        "valor": 34.5,
+        "aliquotaIPI": 0,
+        "descricao": "Caneca Teste 300ml",
+        "descricaoDetalhada": "",
+        "produto": {
+          "id": 16745555167
+        },
+        "comissao": {
+          "base": 0,
+          "aliquota": 0,
+          "valor": 0
+        },
+        "naturezaOperacao": {
+          "id": 0
+        }
+      }
+    ],
+    "parcelas": [
+      {
+        "id": 19803112292,
+        "dataVencimento": "2026-12-05",
+        "valor": 118.9,
+        "observacoes": "",
+        "caut": "",
+        "formaPagamento": {
+          "id": 11832949
+        }
+      }
+    ],
+    "transporte": {
+      "fretePorConta": 0,
+      "frete": 0,
+      "quantidadeVolumes": 0,
+      "pesoBruto": 0,
+      "prazoEntrega": 0,
+      "contato": {
+        "id": 0,
+        "nome": ""
+      },
+      "etiqueta": {
+        "nome": "",
+        "endereco": "",
+        "numero": "",
+        "complemento": "",
+        "municipio": "",
+        "uf": "",
+        "cep": "",
+        "bairro": "",
+        "nomePais": ""
+      },
+      "volumes": []
+    },
+    "vendedor": {
+      "id": 0
+    },
+    "intermediador": {
+      "cnpj": "",
+      "nomeUsuario": ""
+    },
+    "taxas": {
+      "taxaComissao": 0,
+      "custoFrete": 0,
+      "valorBase": 0
+    }
+  }
+}

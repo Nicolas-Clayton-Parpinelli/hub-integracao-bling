@@ -1,0 +1,30 @@
+{
+  "data": [
+    {
+      "id": 27621915790,
+      "numero": 1,
+      "numeroLoja": "LOJA-000001",
+      "data": "2026-12-05",
+      "dataSaida": "0000-00-00",
+      "dataPrevista": "0000-00-00",
+      "totalProdutos": 118.9,
+      "total": 118.9,
+      "contato": {
+        "id": 18568973402,
+        "nome": "<anonimizado>",
+        "tipoPessoa": "F",
+        "numeroDocumento": "<anonimizado>"
+      },
+      "situacao": {
+        "id": 6,
+        "valor": 0
+      },
+      "loja": {
+        "id": 0,
+        "unidadeNegocio": {
+          "id": 0
+        }
+      }
+    }
+  ]
+}

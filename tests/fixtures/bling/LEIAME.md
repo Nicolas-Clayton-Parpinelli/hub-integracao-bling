@@ -7,5 +7,7 @@ Estes JSON alimentam os testes e servem de contrato para o Bling falso
   `python -m scripts.gravar_respostas`.
 - **Anonimização:** nomes, documentos, e-mails, telefones e endereços viraram `<anonimizado>`.
   Os IDs são da conta de teste e não identificam ninguém.
-- `pedidos_vendas.json` está vazio porque a gravação foi feita antes do primeiro pedido.
+- Os pedidos (`pedidos_vendas*.json`, `pedido_venda_detalhe.json`) foram gravados depois do primeiro
+  pedido real (`LOJA-000001`); `pedidos_vendas_por_numero_loja.json` confirma o filtro usado para não
+  duplicar pedido.
 - Para atualizar: conecte uma conta ativa em `/bling/login` e rode o script de novo.

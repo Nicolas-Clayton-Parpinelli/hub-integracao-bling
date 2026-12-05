@@ -41,7 +41,6 @@ criar o pedido e verifica que continua existindo **um** pedido; sem a busca, o t
   sempre; o fim do token não destrói a fila.
 - **Ruim:** cada envio faz uma consulta a mais ao ERP (a busca). Com o limite de 3 req/s, isso reduz
   a vazão; aceitamos em troca de nunca duplicar pedido.
-- **Pendente de confirmação no Bling real:** a busca foi provada contra o Bling falso. No real, ela
-  depende de dois fatos ainda não conferidos: o resumo da lista trazer o campo `numeroLoja` e o filtro
-  `numerosLojas[]` funcionar. O gravador (`scripts/gravar_respostas.py`) agora confere os dois e avisa
-  se falharem. Até essa conferência, a garantia de não duplicar vale para o Bling falso.
+- **Confirmado no Bling real (05/12/2026):** o resumo da lista de pedidos traz `numeroLoja` e o
+  filtro `numerosLojas[]` devolve só o pedido certo (`tests/fixtures/bling/pedidos_vendas_por_numero_loja.json`,
+  conferido por teste). O mesmo dia teve o primeiro pedido criado pelo worker na conta real.

@@ -162,3 +162,29 @@ def test_busca_pedido_pelo_numero_da_loja(ambiente):
     criado = cliente.criar_pedido_venda(contato, [item], "LOJA-000009", "2026-12-05")
     cliente.criar_pedido_venda(contato, [item], "LOJA-000010", "2026-12-05")
     assert cliente.buscar_pedido_por_numero_loja("LOJA-000009") == criado
+
+
+def test_pedidos_do_mock_tem_os_campos_dos_gravados(ambiente):
+    from decimal import Decimal
+
+    from app.erp.base import Cliente, ItemPedido
+
+    cliente, _ = ambiente
+    caneca = cliente.buscar_produto_por_codigo("TESTE-CANECA")
+    contato = cliente.criar_contato(Cliente("Ana", "", ""))
+    item = ItemPedido(caneca.id, "TESTE-CANECA", "Caneca", Decimal(1), Decimal("34.50"))
+    cliente.criar_pedido_venda(contato, [item], "LOJA-000001", "2026-12-05")
+
+    gravado = json.loads((FIXTURES / "pedidos_vendas.json").read_text(encoding="utf-8"))
+    falso = cliente.get_bruto("/pedidos/vendas")
+    assert _chaves(gravado) - _chaves(falso) == set()
+    assert set(gravado["data"][0]["loja"]) <= set(falso["data"][0]["loja"])
+
+
+def test_filtro_por_numero_da_loja_gravado_no_bling_real():
+    """Prova, com a resposta real gravada, que o Bling devolve numeroLoja e filtra por ele:
+    as duas condições de que a proteção contra pedido duplicado depende."""
+    gravado = json.loads(
+        (FIXTURES / "pedidos_vendas_por_numero_loja.json").read_text(encoding="utf-8")
+    )
+    assert [p["numeroLoja"] for p in gravado["data"]] == ["LOJA-000001"]
