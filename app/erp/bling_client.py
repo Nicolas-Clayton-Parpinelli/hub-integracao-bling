@@ -176,6 +176,20 @@ class BlingClient(ErpClient):
             corpo["email"] = cliente.email
         return int(self._requisitar("POST", "/contatos", json=corpo)["data"]["id"])
 
+    def obter_produto(self, produto_id: int) -> Produto | None:
+        try:
+            p = self._get(f"/produtos/{produto_id}").get("data") or {}
+        except ErpRequestError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        return Produto(
+            id=int(p["id"]),
+            codigo=p.get("codigo") or "",
+            nome=p.get("nome") or "",
+            preco=Decimal(str(p.get("preco") or 0)),
+        )
+
     def obter_pedido_venda(self, pedido_id: int) -> dict | None:
         try:
             return self._get(f"/pedidos/vendas/{pedido_id}").get("data")
