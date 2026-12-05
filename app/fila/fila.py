@@ -26,13 +26,20 @@ class Reivindicada:
     tipo: str
     pedido_id: int | None
     tentativa: int
-    execucao: int  # token de fencing: só quem tem a execução atual grava o resultado
+    execucao: int
+    chave: str | None = None  # token de fencing: só quem tem a execução atual grava o resultado
 
 
-def enfileirar(session: Session, tipo: str, pedido_id: int | None) -> Tarefa | None:
+def enfileirar(
+    session: Session, tipo: str, pedido_id: int | None = None, chave: str | None = None
+) -> Tarefa | None:
     """Cria a tarefa na transação de quem chamou (o pedido e a tarefa entram juntos).
-    Se já houver uma tarefa ativa para o mesmo pedido, não cria outra."""
-    tarefa = Tarefa(tipo=tipo, pedido_id=pedido_id, status="pendente")
+
+    Devolve None se já existir uma tarefa equivalente:
+    - por pedido: uma ativa (pendente ou executando) para o mesmo pedido;
+    - por chave (ex.: 'estoque:7'): uma PENDENTE com a mesma chave. Se a outra já estiver
+      executando, cria uma nova, porque a releitura em andamento pode não ver esta mudança."""
+    tarefa = Tarefa(tipo=tipo, pedido_id=pedido_id, chave=chave, status="pendente")
     try:
         with session.begin_nested():
             session.add(tarefa)
@@ -73,7 +80,7 @@ def reivindicar(session: Session) -> Reivindicada | None:
                     ORDER BY proxima_execucao, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 1)
-         RETURNING id, tipo, pedido_id, tentativas, execucao
+         RETURNING id, tipo, pedido_id, tentativas, execucao, chave
             """
         ),
         {"lease": lease},
@@ -81,7 +88,9 @@ def reivindicar(session: Session) -> Reivindicada | None:
     session.commit()
     if linha is None:
         return None
-    return Reivindicada(linha.id, linha.tipo, linha.pedido_id, linha.tentativas, linha.execucao)
+    return Reivindicada(
+        linha.id, linha.tipo, linha.pedido_id, linha.tentativas, linha.execucao, linha.chave
+    )
 
 
 def recolher_leases_vencidos(session: Session) -> list[int]:

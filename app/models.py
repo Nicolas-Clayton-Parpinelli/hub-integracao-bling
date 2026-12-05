@@ -115,6 +115,16 @@ class Tarefa(Base):
     __tablename__ = "tarefas"
     __table_args__ = (
         Index("ix_tarefas_fila", "status", "proxima_execucao"),
+        # Reler um recurso (ex.: estoque do produto 7): no máximo UMA tarefa esperando.
+        # Só 'pendente': um aviso que chega enquanto a releitura roda precisa de outra tarefa,
+        # senão a última mudança se perde.
+        Index(
+            "uq_tarefa_pendente_por_chave",
+            "tipo",
+            "chave",
+            unique=True,
+            postgresql_where=text("status = 'pendente' AND chave IS NOT NULL"),
+        ),
         Index(
             "uq_tarefa_ativa_por_pedido",
             "tipo",
@@ -129,6 +139,7 @@ class Tarefa(Base):
     pedido_id: Mapped[int | None] = mapped_column(
         ForeignKey("pedidos.id", ondelete="CASCADE"), nullable=True
     )
+    chave: Mapped[str | None] = mapped_column(String(80), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="pendente", server_default="pendente")
     tentativas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Só aumenta (a cada reivindicação). É o token de fencing: "tentativas" pode voltar
@@ -142,4 +153,34 @@ class Tarefa(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class WebhookEvento(Base):
+    """Aviso recebido de um ERP. A chave única garante que o mesmo aviso, entregue de novo
+    (o Bling repete), vira um registro só; as repetições só somam em 'duplicatas'."""
+
+    __tablename__ = "webhook_eventos"
+    __table_args__ = (
+        UniqueConstraint("provider", "company_id", "event_id", name="uq_webhook_evento"),
+        Index("ix_webhook_eventos_chave_status", "chave", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(30))
+    company_id: Mapped[str] = mapped_column(String(64), default="")
+    event_id: Mapped[str] = mapped_column(String(100))
+    evento: Mapped[str] = mapped_column(String(60), default="")
+    data_evento: Mapped[str] = mapped_column(String(40), default="")
+    payload: Mapped[dict] = mapped_column(JSONB)
+    # recebido -> enfileirado | agrupado -> processado; ou ignorado / invalido / erro
+    status: Mapped[str] = mapped_column(String(20), default="recebido")
+    chave: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    detalhe: Mapped[str] = mapped_column(Text, default="")
+    duplicatas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    recebido_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    ultima_duplicata_em: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
