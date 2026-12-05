@@ -4,6 +4,7 @@ x-hub-env: &hub-env
   ERP_BACKEND: ${ERP_BACKEND:-mock}
   MOCK_BLING_URL_INTERNA: http://bling-falso:8001
   MOCK_BLING_URL_PUBLICA: http://localhost:8001
+  LOJA_API_URL: http://loja:8002
 
 services:
   db:
