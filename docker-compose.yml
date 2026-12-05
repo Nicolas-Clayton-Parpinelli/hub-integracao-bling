@@ -1,3 +1,10 @@
+# Variáveis comuns ao hub (api) e ao worker.
+x-hub-env: &hub-env
+  DATABASE_URL: postgresql+psycopg://hub:hub@db:5432/hub
+  ERP_BACKEND: ${ERP_BACKEND:-mock}
+  MOCK_BLING_URL_INTERNA: http://bling-falso:8001
+  MOCK_BLING_URL_PUBLICA: http://localhost:8001
+
 services:
   db:
     image: postgres:16-alpine
@@ -32,11 +39,7 @@ services:
     env_file:
       - path: .env
         required: false
-    environment:
-      DATABASE_URL: postgresql+psycopg://hub:hub@db:5432/hub
-      ERP_BACKEND: ${ERP_BACKEND:-mock}
-      MOCK_BLING_URL_INTERNA: http://bling-falso:8001
-      MOCK_BLING_URL_PUBLICA: http://localhost:8001
+    environment: *hub-env
     ports:
       - "8000:8000"
     depends_on:
@@ -49,6 +52,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Worker da fila: envia os pedidos ao ERP, com novas tentativas. Um só (ver ADR 0002).
+  worker:
+    build: .
+    command: ["python", "-m", "app.fila.worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment: *hub-env
+    depends_on:
+      api:
+        condition: service_healthy
+    stop_grace_period: 30s  # SIGTERM: termina a tarefa atual antes de sair
 
   # Loja mínima: o canal de venda. Fica de pé depois do hub (que roda as migrações).
   loja:

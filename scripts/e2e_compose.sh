@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Teste de ponta a ponta com o docker compose no ar e ERP_BACKEND=mock:
 # 1-4: login OAuth2 completo no Bling falso, do jeito que um navegador faria;
-# 5-6: compra na loja, que vira pedido no hub e no Bling falso.
+# 5-6: compra na loja; o worker da fila cria o pedido no Bling falso;
+# 7:   com o modo caos ligado (500 e 429), a fila tenta de novo e se recupera sozinha.
 set -euo pipefail
 
 HUB=http://localhost:8000
@@ -27,8 +28,30 @@ destino=$(curl -sf -o /dev/null -w '%{redirect_url}' -X POST "$LOJA/checkout" \
 curl -sf "$destino" | grep -q "Pedido entregue ao hub"
 echo "5. Loja fechou a compra e o hub confirmou: $destino"
 
-curl -sf "$HUB/pedidos" | python3 -c "
+esperar_enviado() {  # espera o worker: até 60 s
+  local id_externo=$1
+  for _ in $(seq 1 60); do
+    if curl -sf "$HUB/pedidos" | python3 -c "
 import json, sys
-p = json.load(sys.stdin)[0]
-assert p['status'] == 'enviado' and p['erp_pedido_id'], p
-print('6. Pedido', p['id_externo'], 'criado no Bling falso com id', p['erp_pedido_id'])"
+p = next(p for p in json.load(sys.stdin) if p['id_externo'] == sys.argv[1])
+sys.exit(0 if p['status'] == 'enviado' else 1)" "$id_externo"; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Pedido $id_externo não foi enviado em 60 s"; curl -s "$HUB/pedidos"; return 1
+}
+
+esperar_enviado LOJA-000001
+echo "6. Worker criou LOJA-000001 no Bling falso"
+
+curl -sf -X POST "$BLING/_caos" -H "Content-Type: application/json" -d '{"proximas": [500, 429]}' >/dev/null
+curl -sf -o /dev/null -X POST "$LOJA/checkout" --data-urlencode "qtd_TESTE-CAM-P=1" --data-urlencode "nome=Cliente CI"
+esperar_enviado LOJA-000002
+pid=$(curl -sf "$HUB/pedidos" | python3 -c "import json,sys; print(next(p['id'] for p in json.load(sys.stdin) if p['id_externo']=='LOJA-000002'))")
+curl -sf "$HUB/pedidos/$pid" | python3 -c "
+import json, sys
+tipos = [e['tipo'] for e in json.load(sys.stdin)['eventos']]
+falhas = [t for t in tipos if t.startswith('falha_')]
+assert falhas == ['falha_temporario', 'falha_limite'], tipos
+print('7. Com 500 e 429 de propósito, a fila tentou de novo e enviou:', ' -> '.join(tipos))"
