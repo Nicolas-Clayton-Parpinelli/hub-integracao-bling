@@ -3,13 +3,14 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import get_session
+from app.db import get_engine, get_session
 from app.models import Pedido
 from app.pedidos import assinatura, servico
 from app.pedidos.schemas import PedidoLoja
@@ -18,18 +19,12 @@ router = APIRouter(tags=["pedidos"])
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
-@router.post("/webhooks/loja/pedidos")
-async def receber_pedido_da_loja(
-    request: Request,
-    session: SessionDep,
-    x_loja_timestamp: Annotated[str, Header()] = "",
-    x_loja_assinatura: Annotated[str, Header()] = "",
-):
+def _receber_da_loja(corpo: bytes, timestamp: str, assinatura_: str) -> JSONResponse:
+    """Parte síncrona (banco), numa thread: não trava o laço de eventos."""
     segredo = get_settings().loja_webhook_secret
     if not segredo:
         raise HTTPException(503, "LOJA_WEBHOOK_SECRET não configurado no hub")
-    corpo = await request.body()
-    if not assinatura.verificar(segredo, corpo, x_loja_timestamp, x_loja_assinatura):
+    if not assinatura.verificar(segredo, corpo, timestamp, assinatura_):
         raise HTTPException(401, "Assinatura inválida ou vencida")
     try:
         dados = PedidoLoja.model_validate_json(corpo)
@@ -38,11 +33,24 @@ async def receber_pedido_da_loja(
 
     # Grava o pedido e a tarefa na mesma transação e responde na hora. Quem fala com o
     # ERP é o worker: se o Bling estiver lento ou fora do ar, a loja não fica esperando.
-    pedido, novo = servico.registrar_pedido_da_loja(session, dados)
-    session.commit()
-    if not novo:
-        return JSONResponse({"pedido_id": pedido.id, "status": pedido.status, "duplicado": True})
-    return JSONResponse({"pedido_id": pedido.id, "status": pedido.status}, status_code=202)
+    with Session(get_engine()) as session:
+        pedido, novo = servico.registrar_pedido_da_loja(session, dados)
+        session.commit()
+        if not novo:
+            return JSONResponse(
+                {"pedido_id": pedido.id, "status": pedido.status, "duplicado": True}
+            )
+        return JSONResponse({"pedido_id": pedido.id, "status": pedido.status}, status_code=202)
+
+
+@router.post("/webhooks/loja/pedidos")
+async def receber_pedido_da_loja(
+    request: Request,
+    x_loja_timestamp: Annotated[str, Header()] = "",
+    x_loja_assinatura: Annotated[str, Header()] = "",
+):
+    corpo = await request.body()
+    return await run_in_threadpool(_receber_da_loja, corpo, x_loja_timestamp, x_loja_assinatura)
 
 
 def _resumo(p: Pedido) -> dict:

@@ -89,6 +89,10 @@ class ErpClient(ABC):
     def criar_contato(self, cliente: Cliente) -> int: ...
 
     @abstractmethod
+    def obter_pedido_venda(self, pedido_id: int) -> dict | None:
+        """Estado atual do pedido no ERP (resumo cru), ou None se não existe mais."""
+
+    @abstractmethod
     def buscar_pedido_por_numero_loja(self, numero_loja: str) -> int | None:
         """Id do pedido no ERP com esse número da loja, ou None.
         Usado antes de criar: se uma tentativa anterior criou o pedido mas a resposta

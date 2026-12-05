@@ -3,7 +3,7 @@
 Serviço em Python que sincroniza pedidos, estoque e preços entre uma loja virtual e o ERP Bling (API v3).
 O foco é confiabilidade: não perder pedido, não duplicar pedido e se recuperar sozinho quando a API cai.
 
-> **Status:** etapa 4 de 10 concluída — fila de tarefas no PostgreSQL com novas tentativas e fila de mortos.
+> **Status:** etapa 5 de 10 concluída — avisos (webhooks) do Bling recebidos uma vez só, em qualquer ordem.
 
 ## Por que um "Bling falso"?
 
@@ -62,6 +62,21 @@ Loja (8002) ──webhook assinado──▶ Hub (8000) ──grava pedido + tare
    - sem token válido: pausa sem gastar tentativa até um novo login.
 
 Por que a fila está no PostgreSQL, e não no Redis: [ADR 0002](docs/adr/0002-fila-no-postgres.md).
+
+### Avisos do Bling (webhooks)
+
+O Bling avisa quando um pedido ou um estoque muda. Ele pode mandar o **mesmo aviso várias vezes** e
+**fora de ordem**, e desativa o webhook se o hub não responder 2xx em 5 segundos
+([ADR 0004](docs/adr/0004-webhooks-do-erp.md)). Por isso o hub:
+
+1. confere a assinatura `X-Bling-Signature-256` sobre os bytes recebidos;
+2. grava o aviso **uma vez só** (`companyId` + `eventId` únicos); as repetições só somam um contador;
+3. enfileira uma **releitura** do recurso na API (uma por recurso esperando) e responde na hora;
+4. o worker relê o estado atual, de modo que a ordem dos avisos não importa.
+
+`GET /webhooks/resumo` mostra quantos avisos chegaram, quantos eram únicos e quantos foram
+descartados por duplicidade. Com o Bling falso repetindo cada aviso 50 vezes, o CI confere
+"2 únicos, 98 descartados".
 
 ## Bling falso
 
@@ -124,7 +139,8 @@ ruff check . && ruff format --check .
 O CI roda lint, migrações e testes contra um PostgreSQL real. Depois sobe o `docker compose`
 (hub + Bling falso + loja + Postgres) e roda o fluxo inteiro de ponta a ponta
 (`scripts/e2e_compose.sh`): login OAuth2, compra na loja, pedido criado pelo worker no Bling falso
-e, com o modo caos devolvendo 500 e 429, a fila tentando de novo até enviar.
+e, com o modo caos devolvendo 500 e 429, a fila tentando de novo até enviar. Por fim, o Bling falso
+entrega cada aviso 50 vezes, e o hub guarda um e descarta 49 de cada.
 
 Os **testes de contrato** (`tests/test_contrato_mock.py`) rodam o adaptador do Bling real contra o
 Bling falso e conferem se o falso devolve todos os campos das respostas gravadas da API real.
@@ -143,6 +159,9 @@ Bling falso e conferem se o falso devolve todos os campos das respostas gravadas
 | GET | `/fila` | Quantidade de tarefas por situação |
 | GET | `/fila/mortas` | Fila de mortos (exige `X-Admin-Token`) |
 | POST | `/fila/tarefas/{id}/reprocessar` | Devolve uma tarefa morta à fila (exige `X-Admin-Token`) |
+| POST | `/webhooks/bling` e `/webhooks/bling-falso` | Avisos do ERP (exige `X-Bling-Signature-256`) |
+| GET | `/webhooks/resumo` | Recebidos, únicos e descartados por duplicidade |
+| GET | `/webhooks/eventos` | Últimos avisos, com status e repetições |
 
 A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001`.
 
@@ -152,7 +171,7 @@ A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001
 2. Conexão com o Bling real (OAuth2) e Bling falso com modo caos ✔
 3. Loja mínima e criação de pedido ✔
 4. Fila de tarefas no PostgreSQL, novas tentativas e fila de mortos (DLQ) ✔
-5. Idempotência dos webhooks
+5. Idempotência dos webhooks ✔
 6. Sincronização de estoque e preço
 7. Reconciliação diária
 8. Painel de saúde

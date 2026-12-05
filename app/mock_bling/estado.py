@@ -9,9 +9,10 @@ import random
 import secrets
 import threading
 import time
+import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 CODE_VALIDADE_S = 30  # igual ao Bling: o code precisa ser trocado em 30 segundos
@@ -27,6 +28,10 @@ class Caos:
     latencia_ms: int = 0
     # Fila de status forçados: cada requisição consome um. Útil para testes e demonstração.
     proximas: deque = field(default_factory=deque)
+    # Webhooks: cada aviso é entregue N vezes ao mesmo tempo (o Bling real pode repetir).
+    duplicar_webhooks: int = 1
+    # Webhooks: entrega cada lote na ordem inversa (o Bling não garante a ordem).
+    embaralhar_webhooks: bool = False
 
     def como_dict(self) -> dict:
         return {
@@ -34,6 +39,8 @@ class Caos:
             "taxa_500": self.taxa_500,
             "latencia_ms": self.latencia_ms,
             "proximas": list(self.proximas),
+            "duplicar_webhooks": self.duplicar_webhooks,
+            "embaralhar_webhooks": self.embaralhar_webhooks,
         }
 
 
@@ -58,7 +65,26 @@ class Estado:
         self.contatos: dict[int, dict] = {}
         self.pedidos: dict[int, dict] = {}
         self.movimentos: list[dict] = []
+        self.company_id = "empresa-falsa-1"
+        # Avisos a entregar por webhook (o Emissor consome). Os dados iniciais não geram aviso.
+        self.saida: deque = deque()
+        self._avisar = False
         self._semear()
+        self._avisar = True
+
+    def emitir(self, evento: str, dados: dict) -> None:
+        """Mesmo envelope do Bling real: eventId, date, version, event, companyId, data."""
+        if self._avisar:
+            self.saida.append(
+                {
+                    "eventId": str(uuid.uuid4()),
+                    "date": datetime.now(UTC).isoformat(timespec="seconds"),
+                    "version": "v1",
+                    "event": evento,
+                    "companyId": self.company_id,
+                    "data": dados,
+                }
+            )
 
     def novo_id(self) -> int:
         return next(self._ids)
@@ -197,6 +223,7 @@ class Estado:
             "descricaoCurta": dados.get("descricaoCurta", ""),
             "imagemURL": "",
         }
+        self.emitir("product.created", {"id": pid})
         return pid
 
     def saldo_total(self, pid: int) -> Decimal:
@@ -218,6 +245,15 @@ class Estado:
         else:  # "S"
             novo = atual - quantidade
         self.saldos[(pid, dep)] = novo
+        self.emitir(
+            "stock.updated",
+            {
+                "produto": {"id": pid},
+                "deposito": {"id": dep, "saldoFisico": float(novo), "saldoVirtual": float(novo)},
+                "saldoFisicoTotal": float(self.saldo_total(pid)),
+                "saldoVirtualTotal": float(self.saldo_total(pid)),
+            },
+        )
         mid = self.novo_id()
         self.movimentos.append(
             {
@@ -265,6 +301,10 @@ class Estado:
                 for i in itens
             ],
         }
+        self.emitir(
+            "order.created",
+            {"id": pid, "numero": numero, "numeroLoja": dados.get("numeroLoja", "")},
+        )
         # Pedido em aberto reserva estoque: baixa no depósito padrão.
         for i in itens:
             self.lancar_estoque(

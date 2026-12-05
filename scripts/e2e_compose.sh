@@ -2,7 +2,8 @@
 # Teste de ponta a ponta com o docker compose no ar e ERP_BACKEND=mock:
 # 1-4: login OAuth2 completo no Bling falso, do jeito que um navegador faria;
 # 5-6: compra na loja; o worker da fila cria o pedido no Bling falso;
-# 7:   com o modo caos ligado (500 e 429), a fila tenta de novo e se recupera sozinha.
+# 7:   com o modo caos ligado (500 e 429), a fila tenta de novo e se recupera sozinha;
+# 8:   o Bling falso entrega cada aviso 50 vezes: o hub guarda 1 e descarta 49 de cada.
 set -euo pipefail
 
 HUB=http://localhost:8000
@@ -45,6 +46,21 @@ sys.exit(0 if p['status'] == 'enviado' else 1)" "$id_externo"; then
 esperar_enviado LOJA-000001
 echo "6. Worker criou LOJA-000001 no Bling falso"
 
+esperar_fila_vazia() {  # o worker também relê os avisos do Bling; o caos só vale com a fila parada
+  for _ in $(seq 1 60); do
+    if curl -sf "$HUB/fila" | python3 -c "
+import json, sys
+f = json.load(sys.stdin)
+sys.exit(0 if f['pendente'] == 0 and f['executando'] == 0 else 1)"; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "A fila não esvaziou em 60 s"; curl -s "$HUB/fila"; return 1
+}
+
+esperar_fila_vazia
+
 curl -sf -X POST "$BLING/_caos" -H "Content-Type: application/json" -d '{"proximas": [500, 429]}' >/dev/null
 curl -sf -o /dev/null -X POST "$LOJA/checkout" --data-urlencode "qtd_TESTE-CAM-P=1" --data-urlencode "nome=Cliente CI"
 esperar_enviado LOJA-000002
@@ -53,5 +69,32 @@ curl -sf "$HUB/pedidos/$pid" | python3 -c "
 import json, sys
 tipos = [e['tipo'] for e in json.load(sys.stdin)['eventos']]
 falhas = [t for t in tipos if t.startswith('falha_')]
-assert falhas == ['falha_temporario', 'falha_limite'], tipos
+assert falhas and set(falhas) <= {'falha_temporario', 'falha_limite'}, tipos
+assert 'enviado' in tipos, tipos
 print('7. Com 500 e 429 de propósito, a fila tentou de novo e enviou:', ' -> '.join(tipos))"
+
+resumo() { curl -sf "$HUB/webhooks/resumo"; }
+esperar_fila_vazia
+sleep 2  # deixa sair qualquer aviso pendente do pedido anterior
+antes=$(resumo)
+curl -sf -X POST "$BLING/_caos" -H "Content-Type: application/json" -d '{"duplicar_webhooks": 50}' >/dev/null
+curl -sf -o /dev/null -X POST "$LOJA/checkout" --data-urlencode "qtd_TESTE-CANECA=1" --data-urlencode "nome=Cliente CI"
+esperar_enviado LOJA-000003
+for _ in $(seq 1 30); do  # os avisos saem do Bling falso em segundo plano
+  depois=$(resumo)
+  if python3 -c "
+import json, sys
+a, d = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+sys.exit(0 if d['unicos'] - a['unicos'] >= 2 and d['descartados_por_duplicidade'] - a['descartados_por_duplicidade'] >= 98 else 1)" "$antes" "$depois"; then
+    break
+  fi
+  sleep 1
+done
+python3 -c "
+import json, sys
+a, d = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+unicos = d['unicos'] - a['unicos']
+descartados = d['descartados_por_duplicidade'] - a['descartados_por_duplicidade']
+assert (unicos, descartados) == (2, 98), (unicos, descartados)
+print(f'8. Bling falso mandou 2 avisos x 50 cópias: hub guardou {unicos} e descartou {descartados}')" "$antes" "$depois"
+curl -sf -X DELETE "$BLING/_caos" >/dev/null
