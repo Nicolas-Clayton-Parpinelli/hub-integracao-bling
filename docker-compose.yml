@@ -57,6 +57,7 @@ services:
   worker:
     build: .
     command: ["python", "-m", "app.fila.worker"]
+    restart: unless-stopped  # se o processo cair, o Docker sobe de novo
     env_file:
       - path: .env
         required: false
