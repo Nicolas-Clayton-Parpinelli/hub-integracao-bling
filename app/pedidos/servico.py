@@ -4,8 +4,8 @@ O webhook só registra o pedido e enfileira a tarefa (na mesma transação). Que
 enviar_ao_erp é o worker da fila, que cuida das novas tentativas.
 """
 
-from datetime import date
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -28,6 +28,7 @@ from app.models import ClienteErp, Pedido, PedidoEvento, ProdutoErp
 from app.pedidos.schemas import PedidoLoja
 
 ORIGEM_LOJA = "loja"
+FUSO_DA_LOJA = ZoneInfo("America/Sao_Paulo")
 TAREFA_ENVIAR_PEDIDO = "enviar_pedido"
 
 
@@ -158,10 +159,16 @@ def enviar_ao_erp(session: Session, pedido: Pedido, erp: ErpClient, tentativa: i
     ]
     contato_id = _contato_no_erp(session, erp, pedido)
     erp_id = erp.criar_pedido_venda(
-        contato_id, itens, numero_loja=pedido.id_externo, data=date.today().isoformat()
+        contato_id, itens, numero_loja=pedido.id_externo, data=_data_do_pedido(pedido)
     )
     _marcar_enviado(session, pedido, erp_id, f"Pedido {erp_id} criado no ERP")
     return erp_id
+
+
+def _data_do_pedido(pedido: Pedido) -> str:
+    """Data em que o cliente comprou, no horário de Brasília. Com date.today() o contêiner
+    (em UTC) mandaria pedidos das 21h às 23h59 com a data do dia seguinte."""
+    return pedido.criado_em.astimezone(FUSO_DA_LOJA).date().isoformat()
 
 
 def _marcar_enviado(session: Session, pedido: Pedido, erp_id: int, detalhe: str) -> None:
