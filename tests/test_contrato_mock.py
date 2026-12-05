@@ -132,7 +132,7 @@ def test_cria_contato_e_pedido_pelo_adaptador_real(ambiente):
     pedido = est.pedidos[pedido_id]
     assert pedido["numeroLoja"] == "LOJA-7"
     assert pedido["contato"]["id"] == contato
-    assert est.saldo_total(caneca.id) == 23
+    assert est.saldo_total(caneca.id) == 25  # em aberto não baixa estoque (como no Bling real)
 
 
 def test_erro_401_igual_ao_gravado(ambiente):

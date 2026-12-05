@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.logs import silenciar_health
-from app.mock_bling.estado import Estado
+from app.mock_bling.estado import SITUACOES, Estado
 from app.mock_bling.webhooks import Emissor
 
 CLIENT_ID = os.getenv("MOCK_BLING_CLIENT_ID", "hub-local")
@@ -43,7 +43,8 @@ async def ciclo_de_vida(app_: FastAPI):
 
 
 app = FastAPI(title="Bling falso (API v3)", version="0.1.0", lifespan=ciclo_de_vida)
-app.state.estado = Estado()
+PEDIDO_BAIXA_ESTOQUE = os.getenv("MOCK_BLING_PEDIDO_BAIXA_ESTOQUE", "false").lower() == "true"
+app.state.estado = Estado(pedido_baixa_estoque=PEDIDO_BAIXA_ESTOQUE)
 app.state.emissor = None
 silenciar_health()
 
@@ -341,11 +342,52 @@ def listar_pedidos(request: Request, est: Autorizado, pagina: int = 1, limite: i
     filtro = set(request.query_params.getlist("numerosLojas[]"))
     with est.trava:
         resumo = [
-            {k: v for k, v in p.items() if k != "itens"}
+            {k: v for k, v in p.items() if k not in ("itens", "estoque_lancado")}
             for p in est.pedidos.values()
             if not filtro or p["numeroLoja"] in filtro
         ]
     return {"data": _pagina(sorted(resumo, key=lambda p: -p["id"]), pagina, limite)}
+
+
+@api.patch("/pedidos/vendas/{pid}/situacoes/{situacao_id}", status_code=204)
+def mudar_situacao(est: Autorizado, pid: int, situacao_id: int):
+    with est.trava:
+        if pid not in est.pedidos:
+            return _nao_encontrado()
+        if not est.mudar_situacao(pid, situacao_id):
+            return _validacao(
+                "Situação inválida",
+                [{"code": 8, "msg": "Situação não existe", "element": "idSituacao"}],
+            )
+    return None
+
+
+@api.get("/situacoes/modulos")
+def situacoes_modulos(est: Autorizado):
+    return {"data": [{"id": 98310, "nome": "Vendas", "descricao": "Pedidos de venda"}]}
+
+
+@api.get("/situacoes/modulos/{modulo_id}")
+def situacoes_do_modulo(est: Autorizado, modulo_id: int):
+    if modulo_id != 98310:
+        return _nao_encontrado()
+    return {"data": [{"id": i, "nome": n, "idHerdado": 0, "cor": ""} for i, n in SITUACOES.items()]}
+
+
+class ProdutoAlteracao(BaseModel):
+    nome: str | None = None
+    codigo: str | None = None
+    preco: float | None = Field(None, ge=0)
+    precoCusto: float | None = Field(None, ge=0)
+    situacao: str | None = None
+
+
+@api.put("/produtos/{pid}")
+def alterar_produto(est: Autorizado, pid: int, dados: ProdutoAlteracao):
+    with est.trava:
+        if not est.alterar_produto(pid, dados.model_dump()):
+            return _nao_encontrado()
+        return {"data": {"id": pid}}
 
 
 @api.get("/pedidos/vendas/{pid}")
@@ -353,7 +395,7 @@ def obter_pedido(est: Autorizado, pid: int):
     with est.trava:
         if pid not in est.pedidos:
             return _nao_encontrado()
-        return {"data": est.pedidos[pid]}
+        return {"data": {k: v for k, v in est.pedidos[pid].items() if k != "estoque_lancado"}}
 
 
 class ItemIn(BaseModel):
@@ -457,5 +499,5 @@ def reativar_webhooks(request: Request):
 
 @app.post("/_reset")
 def reset(request: Request):
-    request.app.state.estado = Estado()
+    request.app.state.estado = Estado(pedido_baixa_estoque=PEDIDO_BAIXA_ESTOQUE)
     return {"status": "dados iniciais restaurados"}

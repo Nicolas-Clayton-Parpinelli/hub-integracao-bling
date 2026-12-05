@@ -15,6 +15,16 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+# Situações padrão do Bling para pedidos de venda (6, 9 e 15 aparecem na documentação de
+# integradores; 12 = Cancelado no simulador). Cada conta pode criar outras.
+EM_ABERTO, ATENDIDO, CANCELADO, EM_ANDAMENTO = 6, 9, 12, 15
+SITUACOES = {
+    EM_ABERTO: "Em aberto",
+    ATENDIDO: "Atendido",
+    CANCELADO: "Cancelado",
+    EM_ANDAMENTO: "Em andamento",
+}
+
 CODE_VALIDADE_S = 30  # igual ao Bling: o code precisa ser trocado em 30 segundos
 REFRESH_VALIDADE_S = 30 * 24 * 3600
 
@@ -46,8 +56,16 @@ class Caos:
 
 class Estado:
     def __init__(
-        self, *, limite_por_segundo: int = 3, access_validade_s: int = 21600, semente=None
+        self,
+        *,
+        limite_por_segundo: int = 3,
+        access_validade_s: int = 21600,
+        semente=None,
+        pedido_baixa_estoque: bool = False,
     ):
+        # Como a conta real de teste: pedido "Em aberto" NÃO baixa estoque. A baixa acontece
+        # quando o pedido passa para "Atendido" (transição com "Lançar estoque").
+        self.pedido_baixa_estoque = pedido_baixa_estoque
         self.trava = threading.RLock()
         self.limite_por_segundo = limite_por_segundo
         self.access_validade_s = access_validade_s
@@ -288,7 +306,7 @@ class Estado:
                 "tipoPessoa": contato["tipoPessoa"],
                 "numeroDocumento": contato["numeroDocumento"],
             },
-            "situacao": {"id": 6, "valor": 0},  # 6 = "Em aberto"
+            "situacao": {"id": EM_ABERTO, "valor": 0},
             "loja": {"id": dados.get("loja", {}).get("id", 0), "unidadeNegocio": {"id": 0}},
             "itens": [
                 {
@@ -305,13 +323,46 @@ class Estado:
             "order.created",
             {"id": pid, "numero": numero, "numeroLoja": dados.get("numeroLoja", "")},
         )
-        # Pedido em aberto reserva estoque: baixa no depósito padrão.
-        for i in itens:
-            self.lancar_estoque(
-                i["produto"]["id"],
-                self.deposito_padrao,
-                "S",
-                Decimal(str(i["quantidade"])),
-                f"Pedido {numero}",
-            )
+        self.pedidos[pid]["estoque_lancado"] = False
+        if self.pedido_baixa_estoque:
+            self._lancar_estoque_do_pedido(pid, "S")
         return pid
+
+    def _lancar_estoque_do_pedido(self, pid: int, operacao: str) -> None:
+        pedido = self.pedidos[pid]
+        for item in pedido["itens"]:
+            self.lancar_estoque(
+                item["produto"]["id"],
+                self.deposito_padrao,
+                operacao,
+                Decimal(str(item["quantidade"])),
+                f"Pedido {pedido['numero']}",
+            )
+        pedido["estoque_lancado"] = operacao == "S"
+
+    def mudar_situacao(self, pid: int, situacao_id: int) -> bool:
+        """PATCH /pedidos/vendas/{id}/situacoes/{idSituacao}. Atendido lança (baixa) o estoque;
+        Cancelado devolve se já tinha sido lançado."""
+        pedido = self.pedidos.get(pid)
+        if pedido is None or situacao_id not in SITUACOES:
+            return False
+        if situacao_id == ATENDIDO and not pedido["estoque_lancado"]:
+            self._lancar_estoque_do_pedido(pid, "S")
+        elif situacao_id == CANCELADO and pedido["estoque_lancado"]:
+            self._lancar_estoque_do_pedido(pid, "E")
+        pedido["situacao"] = {"id": situacao_id, "valor": 0}
+        self.emitir(
+            "order.updated",
+            {"id": pid, "numero": pedido["numero"], "numeroLoja": pedido["numeroLoja"]},
+        )
+        return True
+
+    def alterar_produto(self, pid: int, dados: dict) -> bool:
+        """PUT /produtos/{id}: muda nome, preço etc. e avisa product.updated."""
+        if pid not in self.produtos:
+            return False
+        for campo in ("nome", "codigo", "preco", "precoCusto", "situacao"):
+            if campo in dados and dados[campo] is not None:
+                self.produtos[pid][campo] = dados[campo]
+        self.emitir("product.updated", {"id": pid})
+        return True
