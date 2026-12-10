@@ -239,6 +239,10 @@ def visao_geral(session: Session, agora: datetime | None = None) -> dict:
     }
     lista = endpoints(session, agora)
     blocos["endpoints_nivel"] = _pior(*(e["nivel"] for e in lista))
+    com_falha = [e for e in lista if e["nivel"] == "problema"]
+    blocos["endpoints_motivo"] = (
+        f"{len(com_falha)} endpoint(s) com mais de 5% de falha na última hora" if com_falha else ""
+    )
     return {
         "agora": agora,
         "nivel": _pior(

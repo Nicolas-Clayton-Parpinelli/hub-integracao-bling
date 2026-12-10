@@ -16,7 +16,7 @@
       <td>
         <form method="post" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="text" name="nome" placeholder="Seu nome" required maxlength="120" size="12" aria-label="Seu nome">
+          <input type="text" name="nome" placeholder="Seu nome" required maxlength="120" size="10" aria-label="Seu nome">
           <button class="botao" formaction="/painel/reconciliacao/{{ d.id }}/aprovar">Aprovar</button>
           <button class="botao secundario" formaction="/painel/reconciliacao/{{ d.id }}/rejeitar">Rejeitar</button>
         </form>
@@ -37,7 +37,7 @@
   </form>
 </div>
 
-<div class="grade">
+<div class="grade-2">
   <div class="cartao tabela">
     <h2>Rodadas</h2>
     <table>

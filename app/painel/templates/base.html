@@ -31,7 +31,9 @@
   .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
   .cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 10px;
             padding: 16px; margin-bottom: 14px; }
-  .grade .cartao { margin-bottom: 0; }
+  .grade-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 14px; }
+  .grade .cartao, .grade-2 .cartao { margin-bottom: 0; }
+  @media (max-width: 520px) { .grade-2 { grid-template-columns: 1fr; } }
   .numero { font-size: 26px; font-weight: 700; line-height: 1.2; }
   .rotulo { color: var(--suave); font-size: 13px; }
   .linha-num { display: flex; justify-content: space-between; font-size: 14px; padding: 2px 0; }
@@ -51,6 +53,7 @@
   td { border-bottom: 1px solid var(--linha); padding: 7px 8px; vertical-align: top; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   .tabela { overflow-x: auto; }
+  td.mono { white-space: nowrap; }
   code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
   .erro { color: var(--problema); }
   .suave { color: var(--suave); }

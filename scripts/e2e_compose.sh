@@ -6,7 +6,8 @@
 # 8:   o Bling falso entrega cada aviso 50 vezes: o hub guarda 1 e descarta 49;
 # 9:   estoque: o Bling não baixa pedido em aberto, e mesmo assim a loja não "devolve" as vendas;
 # 10:  reconciliação: loja mexida por fora volta sozinha; estoque que subiu no Bling sem aviso
-#      espera aprovação, uma compra no meio não fura a trava, e a aprovação aplica.
+#      espera aprovação, uma compra no meio não fura a trava, e a aprovação aplica;
+# 11:  painel: login, CSRF, descartados na tela, botão de caos e métricas gravadas.
 set -euo pipefail
 
 contem() {  # baixa a página inteira antes de procurar (um "curl | grep -q" quebra com pipefail)
@@ -160,3 +161,27 @@ admin -X POST "$HUB/reconciliacao/divergencias/$pendente/aprovar" -d '{"nome": "
 esperar_fila_vazia
 contem "$LOJA/" "18 em estoque"
 echo "10c. Aprovado por CI: a loja foi para 20 - 2 pedidos em aberto = 18"
+
+# --- 11. painel de saúde ----------------------------------------------------------------
+JAR=$(mktemp)
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$HUB/painel")" = "303" ]  # sem login: vai entrar
+curl -sf -o /dev/null -c "$JAR" -X POST "$HUB/painel/entrar" --data-urlencode "token=$ADMIN_TOKEN"
+painel=$(curl -sf -b "$JAR" "$HUB/painel")
+descartados=$(curl -sf "$HUB/webhooks/resumo" | python3 -c "import json,sys; print(json.load(sys.stdin)['descartados_por_duplicidade'])")
+echo "$painel" | grep -q "Descartados por duplicidade</span><strong>$descartados</strong>"
+CSRF=$(echo "$painel" | grep -o 'name="csrf" value="[0-9a-f]*"' | head -1 | cut -d'"' -f4)
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST "$HUB/painel/caos/limite")" = "403" ]
+curl -sf -o /dev/null -b "$JAR" -X POST "$HUB/painel/caos/limite" --data-urlencode "csrf=$CSRF"
+taxa() { curl -sf "$BLING/_caos" | python3 -c "import json,sys; print(float(json.load(sys.stdin)['taxa_429']))"; }
+[ "$(taxa)" = "0.5" ]
+curl -sf -o /dev/null -b "$JAR" -X POST "$HUB/painel/caos/normal" --data-urlencode "csrf=$CSRF"
+[ "$(taxa)" = "0.0" ]
+echo "11a. Painel: fechado sem login; mostra os $descartados descartados; caos só com CSRF"
+
+sleep 12  # uma janela de descarga das métricas
+limites=$(docker compose exec -T db psql -tA -U hub -d hub -c \
+  "SELECT coalesce(sum(qtd), 0) FROM metricas_minuto WHERE origem = 'bling-falso' AND status = 429")
+[ "$limites" -gt 0 ]
+curl -sf -b "$JAR" "$HUB/painel" | grep -q "POST /pedidos/vendas"
+echo "11b. Métricas: $limites respostas 429 do Bling falso gravadas; endpoints na tela"
+rm -f "$JAR"

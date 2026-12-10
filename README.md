@@ -116,6 +116,22 @@ curl -X POST localhost:8000/reconciliacao/divergencias/1/aprovar -H "X-Admin-Tok
   -H "Content-Type: application/json" -d '{"nome": "Nicolas"}'
 ```
 
+### Painel de saúde
+
+Abra `http://localhost:8000/painel` e entre com o `ADMIN_TOKEN` do `.env` ([ADR 0007](docs/adr/0007-painel-de-saude.md)).
+
+- **Visão geral:** conexão com o Bling (quantos dias faltam para o login vencer), fila (prontas,
+  atrasadas, esperando nova tentativa, mortas), avisos recebidos e descartados, reconciliação,
+  gráfico das chamadas ao Bling por minuto (ok, 429 e falha) e a tabela de endpoints da última
+  hora, com erros, média e p95.
+- **Pedidos:** a linha do tempo de cada um.
+- **Fila:** a fila de mortos, com o botão **Reprocessar**.
+- **Reconciliação:** aprovar ou rejeitar com o seu nome, e rodar na hora.
+- **Teste de caos** (só com o Bling falso): botões que ligam 429, 500 ou lentidão.
+
+O painel lê só o banco: abre mesmo com o Bling fora do ar. `GET /saude` dá o mesmo resumo em
+JSON, sem dados de cliente, e responde 503 quando algo está em "problema".
+
 ## Bling falso
 
 Sobe junto com `docker compose up` em `http://localhost:8001` e imita a API v3:
@@ -206,6 +222,8 @@ Bling falso e conferem se o falso devolve todos os campos das respostas gravadas
 | GET | `/webhooks/eventos` | Últimos avisos, com status e repetições |
 | GET | `/estoque` | Por SKU: saldo no ERP, reservas e o disponível mandado à loja |
 | POST | `/estoque/ressincronizar` | Recalcula todos os SKUs da loja (exige `X-Admin-Token`) |
+| GET | `/painel` | Painel de saúde (login com o `ADMIN_TOKEN`) |
+| GET | `/saude` | Resumo da saúde em JSON; 503 quando há problema |
 | POST | `/reconciliacao` | Roda a reconciliação agora (exige `X-Admin-Token` e `{"nome"}`) |
 | GET | `/reconciliacao` | Últimas rodadas, com a situação e a contagem por ação |
 | GET | `/reconciliacao/{id}` | Relatório de uma rodada, com cada divergência |
@@ -224,5 +242,5 @@ A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001
 5. Idempotência dos webhooks ✔
 6. Sincronização de estoque e preço ✔
 7. Reconciliação diária ✔
-8. Painel de saúde
+8. Painel de saúde ✔
 9. Deploy (Render + Supabase)
