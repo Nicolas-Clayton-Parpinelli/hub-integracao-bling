@@ -4,6 +4,7 @@ Toda chamada vem assinada pelo hub (HMAC com o mesmo segredo dos pedidos, mas co
 contexto "hub->loja MÉTODO ROTA": uma assinatura de um sentido não vale no outro).
 """
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -48,6 +49,22 @@ class AtualizacaoProduto(BaseModel):
     # Quanto o hub calculou que pode ser vendido (saldo do ERP menos as reservas que ele conhece).
     disponivel_erp: int | None = Field(None, ge=0)
     preco: Decimal | None = Field(None, ge=0)
+    # Quando o hub começou a conta. Vendas que a loja confirmou depois disso não estavam nas
+    # reservas do hub: são descontadas aqui (juiz 8, etapa 10). Sem isso, um cálculo atrasado
+    # podia mostrar estoque a mais até o recálculo seguinte.
+    calculado_em: datetime | None = None
+
+
+def _confirmados_depois(s: Session, sku: str, instante: datetime):
+    return s.scalar(
+        select(func.coalesce(func.sum(LojaPedidoItem.quantidade), 0))
+        .join(LojaPedido, LojaPedido.id == LojaPedidoItem.pedido_id)
+        .where(
+            LojaPedidoItem.sku == sku,
+            LojaPedido.envio_hub == "enviado",
+            LojaPedido.confirmado_hub_em > instante,
+        )
+    )
 
 
 def _pendentes_hub(s: Session, sku: str):
@@ -94,6 +111,8 @@ def _atualizar(sku: str, dados: AtualizacaoProduto) -> dict:
         if dados.disponivel_erp is not None:
             # Com o produto travado, nenhuma compra nova entra no meio desta conta.
             nao_confirmados = _pendentes_hub(s, sku)
+            if dados.calculado_em is not None:
+                nao_confirmados += _confirmados_depois(s, sku, dados.calculado_em)
             produto.estoque = max(0, dados.disponivel_erp - nao_confirmados)
         if dados.preco is not None:
             produto.preco = dados.preco

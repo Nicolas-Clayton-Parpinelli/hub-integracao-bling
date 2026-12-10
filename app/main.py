@@ -4,11 +4,12 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import database_is_up, get_engine
-from app.logs import silenciar_health
+from app.logs import configurar_logs, silenciar_health
 from app.metricas import MedirApi, descarregar_em_segundo_plano
 from app.painel import dados as painel_dados
 from app.painel import rotas as painel
@@ -42,6 +43,7 @@ def mandar_entrar(_request: Request, _exc: PrecisaEntrar):
 
 
 silenciar_health()
+configurar_logs()
 
 
 @app.get("/health")
@@ -59,8 +61,12 @@ def health() -> JSONResponse:
 def saude() -> JSONResponse:
     """Resumo para monitor externo: só níveis e contagens, sem nome de cliente nem token.
     Responde 503 quando algo está em 'problema', para um ping de uptime perceber."""
-    with Session(get_engine()) as s:
-        v = painel_dados.visao_geral(s)
+    try:
+        with Session(get_engine()) as s:
+            v = painel_dados.visao_geral(s)
+    except SQLAlchemyError:
+        # Banco fora: é o problema mais grave que existe aqui, e não um erro 500 do /saude.
+        return JSONResponse({"nivel": "problema", "banco": "inacessivel"}, status_code=503)
     corpo = {
         "nivel": v["nivel"],
         "erp": {"conectado": v["erp"]["conectado"], "nivel": v["erp"]["nivel"]},

@@ -31,6 +31,10 @@ class LojaPedido(Base):
     # pendente -> enviado (o hub confirmou) | falha_envio (o hub não respondeu)
     envio_hub: Mapped[str] = mapped_column(String(20), default="pendente")
     hub_pedido_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Quando o hub confirmou. Um cálculo de estoque feito antes disto não conhecia esta venda.
+    confirmado_hub_em: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     itens: Mapped[list["LojaPedidoItem"]] = relationship(
         back_populates="pedido", order_by="LojaPedidoItem.id", cascade="all, delete-orphan"
@@ -45,8 +49,10 @@ class LojaPedidoItem(Base):
     __tablename__ = "loja_pedido_itens"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    pedido_id: Mapped[int] = mapped_column(ForeignKey("loja_pedidos.id", ondelete="CASCADE"))
-    sku: Mapped[str] = mapped_column(String(60))
+    pedido_id: Mapped[int] = mapped_column(
+        ForeignKey("loja_pedidos.id", ondelete="CASCADE"), index=True
+    )
+    sku: Mapped[str] = mapped_column(String(60), index=True)
     nome: Mapped[str] = mapped_column(String(200))
     quantidade: Mapped[int] = mapped_column(Integer)
     preco: Mapped[Decimal] = mapped_column(Numeric(12, 2))

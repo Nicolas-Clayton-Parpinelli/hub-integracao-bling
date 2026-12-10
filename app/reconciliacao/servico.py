@@ -16,7 +16,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -182,9 +182,10 @@ def _conferir_estoque(session, erp, loja, sku, erp_id, produto_loja) -> _Achado 
     ):
         # Uma mudança explicada já está a caminho: comparar agora daria falso alarme.
         return _Achado("estoque", "em_andamento", detalhe="havia recálculo na fila; nada decidido")
+    calculado_em = session.scalar(select(func.now()))
+    reservas = sincronizacao.reservas_do_sku(session, erp, sku)  # antes do saldo: erra para menos
     saldos = erp.obter_saldos([erp_id])
     saldo = saldos[0].saldo_virtual if saldos else Decimal(0)
-    reservas = sincronizacao.reservas_do_sku(session, erp, sku)
     esperado_hub = max(0, int(saldo - reservas))
     pend = int(produto_loja.get("pendentes_hub", 0))
     esperado_loja = max(0, esperado_hub - pend)
@@ -196,7 +197,9 @@ def _conferir_estoque(session, erp, loja, sku, erp_id, produto_loja) -> _Achado 
     origem = _origem_provavel(session, sku, saldo, na_loja, pend)
     base = dict(valor_loja=str(na_loja), valor_esperado=str(esperado_loja), origem_provavel=origem)
     if na_loja > esperado_loja:
-        resposta = loja.atualizar_produto(sku, disponivel_erp=esperado_hub)
+        resposta = loja.atualizar_produto(
+            sku, disponivel_erp=esperado_hub, calculado_em=calculado_em
+        )
         detalhe = (
             f"{conta} = {esperado_loja}; loja tinha {na_loja}, baixada para {resposta['estoque']}"
         )
@@ -318,7 +321,10 @@ def resumo(session: Session, execucao: ReconciliacaoExecucao) -> dict:
         select(func.count())
         .select_from(Tarefa)
         .where(
-            Tarefa.chave.like(f"{chave_rodada(execucao.id)}%"),
+            or_(
+                Tarefa.chave == chave_rodada(execucao.id),
+                Tarefa.chave.like(f"{chave_rodada(execucao.id)}:%"),
+            ),
             Tarefa.tipo.in_((TAREFA_RECONCILIAR, TAREFA_RECONCILIAR_SKU)),
             Tarefa.status.in_(("pendente", "executando", "pausada")),
         )
@@ -327,7 +333,10 @@ def resumo(session: Session, execucao: ReconciliacaoExecucao) -> dict:
         select(func.count())
         .select_from(Tarefa)
         .where(
-            Tarefa.chave.like(f"{chave_rodada(execucao.id)}%"),
+            or_(
+                Tarefa.chave == chave_rodada(execucao.id),
+                Tarefa.chave.like(f"{chave_rodada(execucao.id)}:%"),
+            ),
             Tarefa.tipo.in_((TAREFA_RECONCILIAR, TAREFA_RECONCILIAR_SKU)),
             Tarefa.status == "morta",
         )

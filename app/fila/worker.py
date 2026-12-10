@@ -11,7 +11,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from app import metricas
+from app import metricas, retencao
 from app.canal.loja import CanalError, criar_loja_client
 from app.config import get_settings
 from app.db import get_engine
@@ -173,6 +173,7 @@ def tarefas_do_minuto() -> None:
     with Session(get_engine()) as s:
         refeitas = processamento.varrer_agrupados(s)
         metricas.apagar_antigas(s)
+        retencao.limpar(s)
         s.commit()
     if refeitas:
         log.info("%s aviso(s) agrupado(s) sem tarefa viva: releitura enfileirada de novo", refeitas)

@@ -146,7 +146,7 @@ class LojaFalsa:
     def listar_produtos(self):
         return [self.obter_produto(sku) for sku in self.skus]
 
-    def atualizar_produto(self, sku, disponivel_erp=None, preco=None):
+    def atualizar_produto(self, sku, disponivel_erp=None, preco=None, calculado_em=None):
         from app.canal.loja import ProdutoNaoExisteNaLoja
 
         self.chamadas.append((sku, disponivel_erp, preco))

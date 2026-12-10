@@ -70,3 +70,16 @@ Gerenciador de transições). Cada conta configura do seu jeito.
 - **Pedido reaberto:** uma situação final (ex.: Atendido) não é relida de novo. Se alguém reabrir o
   pedido no Bling, a reserva só volta com o aviso de pedido (etapa 9). Até lá, pode vender de mais
   nesse caso raro.
+
+## Revisão da etapa 10 (juiz de concorrência)
+
+Duas janelas deixavam a loja com estoque **a mais** por alguns segundos, contra a regra deste ADR:
+
+1. **Ordem das leituras.** O recálculo lia o saldo antes das reservas. Um pedido faturado entre as duas
+   leituras saía das reservas sem ter saído do saldo já lido. Agora o hub lê as reservas primeiro e o
+   saldo depois, e o erro, se houver, é para menos.
+2. **Valor atrasado.** A conta do hub podia chegar à loja depois de ela confirmar uma venda. Nesse
+   momento a venda já não aparecia nas "não entregues" e não estava na conta do hub. Agora o hub envia
+   `calculado_em`, e a loja desconta também as vendas confirmadas depois desse instante, gravadas em
+   `loja_pedidos.confirmado_hub_em`. Os dois lados usam o relógio do mesmo Postgres. Com bancos
+   separados, seria preciso um número de versão em vez de horário.

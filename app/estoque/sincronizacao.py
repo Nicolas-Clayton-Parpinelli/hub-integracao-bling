@@ -133,9 +133,13 @@ def recalcular_estoque(session: Session, erp: ErpClient, loja: LojaClient, sku: 
         detalhe = "SKU não existe no ERP: estoque da loja não sincronizado"
         _gravar(session, sku, situacao="sem_erp", detalhe=detalhe, erp_produto_id=None)
         return detalhe
+    # Ordem importa (juiz 8, etapa 10): instante, reservas e só depois o saldo. Se um pedido
+    # for faturado no meio, ele sai das reservas e também do saldo: a conta erra para menos.
+    # Na ordem inversa, ele saía das reservas sem ter saído do saldo lido: erro para mais.
+    calculado_em = session.scalar(select(func.now()))
+    reservas = reservas_do_sku(session, erp, sku)
     saldos = erp.obter_saldos([erp_id])
     saldo = saldos[0].saldo_virtual if saldos else Decimal(0)
-    reservas = reservas_do_sku(session, erp, sku)
     disponivel = max(0, int(saldo - reservas))
     enviado, situacao, ressalva = disponivel, "sincronizado", ""
     if aguardando_aprovacao(session, sku, "estoque"):
@@ -144,7 +148,7 @@ def recalcular_estoque(session: Session, erp: ErpClient, loja: LojaClient, sku: 
             enviado, situacao = teto, "aguardando_aprovacao"
             ressalva = f" (a conta dá {disponivel}, mas subir espera aprovação: mandado {teto})"
     try:
-        resposta = loja.atualizar_produto(sku, disponivel_erp=enviado)
+        resposta = loja.atualizar_produto(sku, disponivel_erp=enviado, calculado_em=calculado_em)
     except ProdutoNaoExisteNaLoja:
         detalhe = "SKU existe no ERP, mas não na loja"
         _gravar(session, sku, situacao="sem_loja", detalhe=detalhe, erp_produto_id=erp_id)
