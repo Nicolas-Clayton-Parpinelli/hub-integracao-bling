@@ -1,5 +1,6 @@
 """Estoque do ERP para a loja: disponível = saldo no ERP − reservas (ADR 0005)."""
 
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -61,6 +62,24 @@ def test_aceite_dois_pedidos_em_aberto_como_na_conta_real(session, erp, loja_fal
     drenar()
     assert loja_falsa.estoque == {CAMISETA: 9, CANECA: 19}
     assert _sync(CANECA).reservas == 6 and _sync(CANECA).saldo_erp == 25
+
+
+def test_recalculo_atualiza_a_data(session, erp, loja_falsa):
+    """O GET /estoque mostrava a data da primeira sincronização mesmo com o saldo novo."""
+    compra("LOJA-000001", camisetas=1)
+    drenar()
+    with Session(get_engine()) as s:
+        s.execute(
+            update(EstoqueSincronizado)
+            .where(EstoqueSincronizado.sku == CAMISETA)
+            .values(atualizado_em=datetime(2026, 1, 1, tzinfo=UTC))
+        )
+        s.commit()
+    erp.saldos[502] = Decimal(11)
+    compra("LOJA-000002", camisetas=1)
+    drenar()
+    assert _sync(CAMISETA).atualizado_em > datetime(2026, 1, 2, tzinfo=UTC)
+    assert loja_falsa.estoque[CAMISETA] == 9
 
 
 def test_pedido_ainda_nao_enviado_reserva(session, erp, loja_falsa):
