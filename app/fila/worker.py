@@ -123,7 +123,7 @@ def _registrar_falha(r: fila.Reivindicada, exc: Exception) -> None:
             s.rollback()
             return
         pedido = s.get(Pedido, r.pedido_id) if r.pedido_id else None
-        if pedido is not None and pedido.status != "enviado":
+        if pedido is not None and pedido.status != "enviado" and decisao.status in STATUS_DO_PEDIDO:
             pedido.status = STATUS_DO_PEDIDO[decisao.status]
             pedido.ultimo_erro = str(exc)
             if decisao.status == "pendente":
