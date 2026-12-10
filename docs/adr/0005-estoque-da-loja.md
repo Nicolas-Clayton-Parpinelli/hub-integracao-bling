@@ -52,6 +52,10 @@ Gerenciador de transições). Cada conta configura do seu jeito.
   sem essa transição, o hub liberaria a reserva sem baixa no ERP e a loja venderia a mais (10 e 21).
   Por isso o padrão só vale se a transição Em aberto → Atendido tiver "Lançar estoque". Sem isso, usar
   `ESTOQUE_SITUACOES_SEM_RESERVA=12`, aceitando vender de menos depois de cada lançamento manual.
+  **Resolvido em 10/12/2026:** a conta de teste passou a ter "Lançar estoque" na transição
+  Em aberto → Atendido, e o estoque do `LOJA-000001` foi lançado manualmente (saldo 11/23).
+  Ainda falta "Estornar estoque" em Atendido → Cancelado; sem isso, cancelar um pedido já atendido
+  faz a loja vender de menos, nunca a mais.
 - **Ruim:** cada recálculo relê a situação dos pedidos ainda em aberto daquele SKU. Com muitos pedidos
   em aberto, são mais chamadas (limitadas a 3 req/s). Aceitável no volume do projeto.
 - **Ruim:** se a conta usar uma situação personalizada que já baixa estoque e ela não estiver em
