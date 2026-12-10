@@ -13,7 +13,7 @@ passageiro, o cálculo pode mostrar estoque de MENOS, nunca de MAIS.
 
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -97,7 +97,8 @@ def _gravar(session: Session, sku: str, **campos) -> None:
     session.execute(
         insert(EstoqueSincronizado)
         .values(sku=sku, **campos)
-        .on_conflict_do_update(index_elements=["sku"], set_=campos)
+        # O onupdate do modelo não vale no ON CONFLICT: a data tem de ir no set_.
+        .on_conflict_do_update(index_elements=["sku"], set_={**campos, "atualizado_em": func.now()})
     )
 
 
