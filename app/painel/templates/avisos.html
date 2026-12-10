@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% set aba = "avisos" %}
+{% block titulo %}Avisos do Bling{% endblock %}
+{% block conteudo %}
+<h1>Avisos do Bling (webhooks)</h1>
+<p class="sub">Cada aviso é gravado uma vez só. As cópias repetidas só aumentam o contador.</p>
+<div class="grade" style="margin-bottom:14px">
+  <div class="cartao"><div class="rotulo">Recebidos</div><div class="numero">{{ resumo.recebidos }}</div></div>
+  <div class="cartao"><div class="rotulo">Únicos</div><div class="numero">{{ resumo.unicos }}</div></div>
+  <div class="cartao"><div class="rotulo">Descartados por duplicidade</div><div class="numero">{{ resumo.descartados_por_duplicidade }}</div></div>
+</div>
+<div class="cartao tabela"><table>
+  <tr><th>#</th><th>Evento</th><th>Recurso</th><th>Situação</th><th class="n">Cópias descartadas</th><th>Recebido</th><th>Detalhe</th></tr>
+  {% for e in eventos %}
+  <tr>
+    <td>{{ e.id }}</td><td class="mono">{{ e.evento }}</td><td class="mono">{{ e.chave or "—" }}</td>
+    <td><span class="selo {{ 'ok' if e.status in ('processado', 'ignorado') else ('problema' if e.status in ('invalido', 'sem_id') else 'atencao') }}">{{ e.status }}</span></td>
+    <td class="n">{{ e.duplicatas }}</td><td>{{ e.recebido_em | hora }}</td><td class="suave">{{ e.detalhe }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="suave">Nenhum aviso ainda. No localhost o Bling real não alcança o hub; o Bling falso sim.</td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

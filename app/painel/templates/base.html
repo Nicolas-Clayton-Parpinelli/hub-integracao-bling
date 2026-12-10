@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+{% block cabeca %}{% endblock %}
+<title>{% block titulo %}Painel{% endblock %} · Hub Bling</title>
+<style>
+  :root {
+    --fundo: #f4f5f7; --cartao: #fff; --texto: #1c1e21; --suave: #65676b; --linha: #e3e5e8;
+    --marca: #1f4e79; --ok: #1e7b4f; --ok-fundo: #e7f4ec; --atencao: #8a5a00; --atencao-fundo: #fff4d6;
+    --problema: #b3261e; --problema-fundo: #fde8e6; --limite: #c77800;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--fundo); color: var(--texto); }
+  header { background: var(--marca); color: #fff; }
+  .topo { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 22px;
+          align-items: center; flex-wrap: wrap; }
+  .topo .marca { font-weight: 700; margin-right: 8px; }
+  .topo a { color: #dce8f5; text-decoration: none; font-size: 14px; }
+  .topo a.ativo, .topo a:hover { color: #fff; text-decoration: underline; }
+  .topo form { margin-left: auto; }
+  .topo button { background: none; border: 1px solid #9fb9d3; color: #fff; border-radius: 6px;
+                 padding: 3px 10px; cursor: pointer; font-size: 13px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 22px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .sub { color: var(--suave); margin: 0 0 18px; font-size: 14px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .cartao { background: var(--cartao); border: 1px solid var(--linha); border-radius: 10px;
+            padding: 16px; margin-bottom: 14px; }
+  .grade .cartao { margin-bottom: 0; }
+  .numero { font-size: 26px; font-weight: 700; line-height: 1.2; }
+  .rotulo { color: var(--suave); font-size: 13px; }
+  .linha-num { display: flex; justify-content: space-between; font-size: 14px; padding: 2px 0; }
+  .selo { display: inline-block; border-radius: 99px; padding: 1px 10px; font-size: 12px;
+          font-weight: 600; white-space: nowrap; }
+  .selo.ok { background: var(--ok-fundo); color: var(--ok); }
+  .selo.atencao { background: var(--atencao-fundo); color: var(--atencao); }
+  .selo.problema { background: var(--problema-fundo); color: var(--problema); }
+  .faixa { border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; font-weight: 600; }
+  .faixa.ok { background: var(--ok-fundo); color: var(--ok); }
+  .faixa.atencao { background: var(--atencao-fundo); color: var(--atencao); }
+  .faixa.problema { background: var(--problema-fundo); color: var(--problema); }
+  .motivo { font-size: 13px; color: var(--suave); margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--suave); font-weight: 600; font-size: 12px;
+       text-transform: uppercase; letter-spacing: .03em; border-bottom: 1px solid var(--linha); padding: 6px 8px; }
+  td { border-bottom: 1px solid var(--linha); padding: 7px 8px; vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .tabela { overflow-x: auto; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .erro { color: var(--problema); }
+  .suave { color: var(--suave); }
+  a { color: var(--marca); }
+  input[type=text], input[type=password] { border: 1px solid #c9ccd1; border-radius: 6px; padding: 6px 9px;
+                                           font: inherit; }
+  button.botao { border: 0; border-radius: 6px; padding: 6px 12px; font: inherit; font-weight: 600;
+                 cursor: pointer; background: var(--marca); color: #fff; }
+  button.secundario { background: #e4e6eb; color: var(--texto); }
+  button.perigo { background: var(--problema); }
+  form.inline { display: inline-flex; gap: 6px; align-items: center; margin: 0; flex-wrap: wrap; }
+  .aviso-topo { background: #e8f0fb; border: 1px solid #c6d7ef; border-radius: 8px; padding: 8px 12px;
+                margin-bottom: 14px; }
+  .grafico { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding-top: 6px; }
+  .grafico .col { flex: 1; display: flex; flex-direction: column-reverse; min-width: 4px; height: 100%; }
+  .grafico .col span { display: block; width: 100%; }
+  .grafico .ok { background: #7fb69a; } .grafico .limite { background: var(--limite); }
+  .grafico .falha { background: var(--problema); }
+  .legenda { font-size: 12px; color: var(--suave); display: flex; gap: 14px; margin-top: 6px; }
+  .legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+  ol.tempo { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--linha); }
+  ol.tempo li { position: relative; padding: 4px 0 12px 16px; }
+  ol.tempo li::before { content: ""; position: absolute; left: -6px; top: 10px; width: 10px; height: 10px;
+                        border-radius: 50%; background: var(--marca); }
+  ol.tempo li.falha::before { background: var(--problema); }
+</style>
+</head>
+<body>
+<header>
+  <div class="topo">
+    <span class="marca">Hub Bling · painel</span>
+    {% if csrf %}
+    <a href="/painel" class="{{ 'ativo' if aba == 'visao' }}">Visão geral</a>
+    <a href="/painel/pedidos" class="{{ 'ativo' if aba == 'pedidos' }}">Pedidos</a>
+    <a href="/painel/fila" class="{{ 'ativo' if aba == 'fila' }}">Fila</a>
+    <a href="/painel/avisos" class="{{ 'ativo' if aba == 'avisos' }}">Avisos do Bling</a>
+    <a href="/painel/reconciliacao" class="{{ 'ativo' if aba == 'reconciliacao' }}">Reconciliação</a>
+    <form method="post" action="/painel/sair"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>Sair</button></form>
+    {% endif %}
+  </div>
+</header>
+<main>
+{% if aviso %}<div class="aviso-topo">{{ aviso[:200] }}</div>{% endif %}
+{% block conteudo %}{% endblock %}
+</main>
+</body>
+</html>

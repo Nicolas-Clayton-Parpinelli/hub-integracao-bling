@@ -1,13 +1,17 @@
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import database_is_up
+from app.db import database_is_up, get_engine
 from app.logs import silenciar_health
 from app.metricas import MedirApi, descarregar_em_segundo_plano
+from app.painel import dados as painel_dados
+from app.painel import rotas as painel
+from app.painel.sessao import PrecisaEntrar
 from app.routes import bling_auth, estoque, fila, pedidos, reconciliacao, webhooks
 
 
@@ -28,6 +32,14 @@ app.include_router(fila.router)
 app.include_router(webhooks.router)
 app.include_router(estoque.router)
 app.include_router(reconciliacao.router)
+app.include_router(painel.router)
+
+
+@app.exception_handler(PrecisaEntrar)
+def mandar_entrar(_request: Request, _exc: PrecisaEntrar):
+    return RedirectResponse("/painel/entrar", status_code=303)
+
+
 silenciar_health()
 
 
@@ -40,3 +52,33 @@ def health() -> JSONResponse:
         "erp_backend": get_settings().erp_backend,
     }
     return JSONResponse(body, status_code=200 if db_ok else 503)
+
+
+@app.get("/saude")
+def saude() -> JSONResponse:
+    """Resumo para monitor externo: só níveis e contagens, sem nome de cliente nem token.
+    Responde 503 quando algo está em 'problema', para um ping de uptime perceber."""
+    with Session(get_engine()) as s:
+        v = painel_dados.visao_geral(s)
+    corpo = {
+        "nivel": v["nivel"],
+        "erp": {"conectado": v["erp"]["conectado"], "nivel": v["erp"]["nivel"]},
+        "fila": {
+            k: v["fila"][k]
+            for k in (
+                "prontas",
+                "atrasadas",
+                "esperando_nova_tentativa",
+                "executando",
+                "mortas",
+                "nivel",
+            )
+        },
+        "avisos": {"nivel": v["avisos"]["nivel"], "unicos": v["avisos"]["unicos"]},
+        "reconciliacao": {
+            "nivel": v["reconciliacao"]["nivel"],
+            "pendentes": v["reconciliacao"]["pendentes"],
+        },
+        "endpoints_nivel": v["endpoints_nivel"],
+    }
+    return JSONResponse(corpo, status_code=503 if v["nivel"] == "problema" else 200)

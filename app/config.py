@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     # Token para as rotas administrativas (reprocessar a fila de mortos).
     # Hora (no fuso do Brasil) a partir da qual roda a reconciliação do dia; -1 desliga.
     reconciliacao_hora: int = 3
+    # Cookie do painel só por HTTPS. Desligado no localhost; ligar no deploy (etapa 9).
+    painel_cookie_seguro: bool = False
     admin_token: str = ""
 
     # Chave Fernet que criptografa os tokens no banco. Gere com:

@@ -56,8 +56,8 @@ def mortas(session: SessionDep, _: Admin):
     return [_tarefa(t) for t in tarefas]
 
 
-@router.post("/tarefas/{tarefa_id}/reprocessar")
-def reprocessar(tarefa_id: int, session: SessionDep, _: Admin):
+def reprocessar_tarefa(session: Session, tarefa_id: int) -> Tarefa:
+    """Usado pela API e pelo botão do painel."""
     try:
         tarefa = fila.reprocessar(session, tarefa_id)
         session.flush()
@@ -70,4 +70,9 @@ def reprocessar(tarefa_id: int, session: SessionDep, _: Admin):
         pedido.status = "na_fila"
         servico.registrar_evento(session, pedido, "reprocessado", "Tirado da fila de mortos")
     session.commit()
-    return _tarefa(tarefa)
+    return tarefa
+
+
+@router.post("/tarefas/{tarefa_id}/reprocessar")
+def reprocessar(tarefa_id: int, session: SessionDep, _: Admin):
+    return _tarefa(reprocessar_tarefa(session, tarefa_id))

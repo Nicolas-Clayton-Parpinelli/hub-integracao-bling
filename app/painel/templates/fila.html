@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% set aba = "fila" %}
+{% block cabeca %}<meta http-equiv="refresh" content="15">{% endblock %}
+{% block titulo %}Fila{% endblock %}
+{% block conteudo %}
+<h1>Fila de tarefas</h1>
+<p class="sub">Atualiza a cada 15 s. "Esperando nova tentativa" é normal durante falhas do Bling; "atrasada" não é.</p>
+<div class="grade" style="margin-bottom:14px">
+  {% for rotulo, valor in [("Prontas", resumo.prontas), ("Atrasadas", resumo.atrasadas),
+                           ("Esperando nova tentativa", resumo.esperando_nova_tentativa),
+                           ("Executando", resumo.executando), ("Fila de mortos", resumo.mortas),
+                           ("Concluídas", resumo.concluidas)] %}
+  <div class="cartao"><div class="rotulo">{{ rotulo }}</div><div class="numero">{{ valor }}</div></div>
+  {% endfor %}
+</div>
+
+<div class="cartao">
+  <h2>Fila de mortos</h2>
+  <p class="sub">Tarefas que falharam demais ou com erro que não adianta repetir. Reprocessar devolve à fila com as tentativas zeradas.</p>
+  <div class="tabela"><table>
+    <tr><th>#</th><th>Tipo</th><th>Pedido / chave</th><th class="n">Tentativas</th><th>Último erro</th><th></th></tr>
+    {% for t in mortas %}
+    <tr>
+      <td>{{ t.id }}</td><td class="mono">{{ t.tipo }}</td>
+      <td>{% if t.pedido_id %}<a href="/painel/pedidos/{{ t.pedido_id }}">pedido {{ t.pedido_id }}</a>{% else %}<span class="mono">{{ t.chave }}</span>{% endif %}</td>
+      <td class="n">{{ t.tentativas }}</td><td class="erro">{{ t.ultimo_erro }}</td>
+      <td><form method="post" action="/painel/fila/{{ t.id }}/reprocessar" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="botao">Reprocessar</button></form></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="suave">Vazia.</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+
+<div class="cartao">
+  <h2>Ativas (até 50)</h2>
+  <div class="tabela"><table>
+    <tr><th>#</th><th>Tipo</th><th>Pedido / chave</th><th>Situação</th><th class="n">Tentativas</th><th>Próxima tentativa</th><th>Último erro</th></tr>
+    {% for t in ativas %}
+    <tr>
+      <td>{{ t.id }}</td><td class="mono">{{ t.tipo }}</td>
+      <td>{% if t.pedido_id %}<a href="/painel/pedidos/{{ t.pedido_id }}">pedido {{ t.pedido_id }}</a>{% else %}<span class="mono">{{ t.chave }}</span>{% endif %}</td>
+      <td>{{ t.status }}</td><td class="n">{{ t.tentativas }}</td>
+      <td>{{ "agora" if t.proxima_execucao <= agora else t.proxima_execucao | hora }}</td>
+      <td class="suave">{{ t.ultimo_erro or "" }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="suave">Nada na fila.</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+{% endblock %}

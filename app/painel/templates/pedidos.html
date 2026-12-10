@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% set aba = "pedidos" %}
+{% block titulo %}Pedidos{% endblock %}
+{% block conteudo %}
+<h1>Pedidos</h1>
+<p class="sub">Os 100 mais recentes. Clique para ver a linha do tempo.</p>
+<div class="cartao tabela"><table>
+  <tr><th>#</th><th>Na loja</th><th>Cliente</th><th class="n">Total</th><th>Situação</th><th>No Bling</th><th>Criado</th></tr>
+  {% for p in pedidos %}
+  <tr>
+    <td><a href="/painel/pedidos/{{ p.id }}">{{ p.id }}</a></td>
+    <td class="mono">{{ p.id_externo }}</td>
+    <td>{{ p.cliente_nome }}</td>
+    <td class="n">{{ p.total | brl }}</td>
+    <td><span class="selo {{ 'ok' if p.status == 'enviado' else ('problema' if p.status in ('erro', 'aguardando_login') else 'atencao') }}">{{ p.status | replace("_", " ") }}</span></td>
+    <td class="mono">{{ p.erp_pedido_id or "—" }}</td>
+    <td>{{ p.criado_em | hora }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="suave">Nenhum pedido ainda.</td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}
