@@ -131,3 +131,25 @@ def test_estoque_sem_aviso_muda_o_saldo_e_nao_emite_nada():
     assert est.saldo_total(pid) == 20
     assert len(est.saida) == 0
     assert not est.definir_saldo_sem_aviso("NAO-EXISTE", Decimal(1))
+
+
+def test_aviso_repetido_sai_n_vezes_com_o_mesmo_event_id():
+    from app.mock_bling.webhooks import Emissor
+
+    est = Estado(semente=1)
+    enviados = []
+    emissor = Emissor(
+        lambda: est, "http://hub", "s", enviar=lambda url, corpo, cab: enviados.append(corpo) or 200
+    )
+    assert est.aviso_de_estoque_repetido("TESTE-CANECA", 50)
+    emissor.entregar_pendentes()
+    assert len(enviados) == 50 and len(set(enviados)) == 1
+    assert b"_copias" not in enviados[0]
+
+
+def test_entrada_sem_aviso_soma_e_nao_emite():
+    est = Estado(semente=1)
+    pid = next(i for i, p in est.produtos.items() if p["codigo"] == "TESTE-CAM-P")
+    antes = est.saldo_total(pid)
+    assert est.entrada_sem_aviso("TESTE-CAM-P", Decimal(8))
+    assert est.saldo_total(pid) == antes + 8 and len(est.saida) == 0

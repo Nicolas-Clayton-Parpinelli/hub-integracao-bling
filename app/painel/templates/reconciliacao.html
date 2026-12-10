@@ -14,12 +14,14 @@
       <td class="mono">{{ d.sku }}</td><td>{{ d.campo }}</td><td class="n">{{ d.valor_loja }}</td><td class="n">{{ d.valor_esperado }}</td>
       <td>{{ d.origem_provavel | replace("_", " ") }}</td><td class="suave">{{ d.detalhe }}</td>
       <td>
+        {% if pode_agir %}
         <form method="post" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="text" name="nome" placeholder="Seu nome" required maxlength="120" size="10" aria-label="Seu nome">
           <button class="botao" formaction="/painel/reconciliacao/{{ d.id }}/aprovar">Aprovar</button>
           <button class="botao secundario" formaction="/painel/reconciliacao/{{ d.id }}/rejeitar">Rejeitar</button>
         </form>
+        {% else %}<span class="suave">só o administrador decide</span>{% endif %}
       </td>
     </tr>
     {% else %}
@@ -28,6 +30,7 @@
   </table></div>
 </div>
 
+{% if pode_agir %}
 <div class="cartao">
   <h2>Rodar agora</h2>
   <form method="post" action="/painel/reconciliacao/rodar" class="inline">
@@ -36,6 +39,7 @@
     <button class="botao">Rodar reconciliação</button>
   </form>
 </div>
+{% endif %}
 
 <div class="grade-2">
   <div class="cartao tabela">

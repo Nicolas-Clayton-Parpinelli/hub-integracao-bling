@@ -10,7 +10,7 @@
   <tr>
     <td><a href="/painel/pedidos/{{ p.id }}">{{ p.id }}</a></td>
     <td class="mono">{{ p.id_externo }}</td>
-    <td>{{ p.cliente_nome }}</td>
+    <td>{{ nome_cliente(p.cliente_nome) }}</td>
     <td class="n">{{ p.total | brl }}</td>
     <td><span class="selo {{ 'ok' if p.status == 'enviado' else ('problema' if p.status in ('erro', 'aguardando_login') else 'atencao') }}">{{ p.status | replace("_", " ") }}</span></td>
     <td class="mono">{{ p.erp_pedido_id or "—" }}</td>

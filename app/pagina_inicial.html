@@ -1,16 +1,35 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hub de integração Bling</title>
-<body style="font:16px/1.6 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 20px;color:#1c1e21">
+<style>
+  body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 720px;
+         margin: 40px auto; padding: 0 20px; color: #1c1e21; }
+  .sub { color: #65676b; margin-top: 0; }
+  ol li { margin-bottom: 10px; }
+  .aviso { background: #f4f5f7; border-radius: 8px; padding: 10px 14px; color: #4b4f56; font-size: 14px; }
+  a { color: #1f4e79; }
+</style>
 <h1 style="margin-bottom:4px">Hub de integração Bling</h1>
-<p style="color:#65676b;margin-top:0">Sincroniza pedidos, estoque e preço entre uma loja e o ERP Bling sem perder nem
-duplicar pedidos, e se recupera sozinho quando a API cai.</p>
-<ul>
-<li><a href="/loja/">Loja de exemplo</a>: faça uma compra e veja o pedido chegar ao ERP.</li>
-<li><a href="/painel">Painel de saúde</a>: fila, avisos, reconciliação e teste de caos (com login).</li>
-<li><a href="/docs">API do hub</a> (OpenAPI).</li>
-<li><a href="https://github.com/Nicolas-Clayton-Parpinelli/hub-integracao-bling">Código e decisões (ADRs)</a>.</li>
-</ul>
-<p style="color:#65676b;font-size:14px">Demonstração com o Bling falso, um simulador da API v3. O serviço dorme depois
-de 15 minutos sem visita e os dados recomeçam do zero quando ele acorda.</p>
-</body></html>
+<p class="sub">Sincroniza pedidos, estoque e preço entre uma loja e o ERP Bling sem perder nem duplicar pedidos, e se
+recupera sozinho quando a API do Bling cai. Python, FastAPI, PostgreSQL e Docker.</p>
+
+<h2>Roteiro de 5 minutos</h2>
+<ol>
+  <li><strong>Compre na <a href="/loja/">loja</a>.</strong> O pedido vai para o hub, que o cria no Bling (aqui, um
+    simulador fiel à API v3) e baixa o estoque da loja.</li>
+  <li><strong>Entre no <a href="/painel">painel</a> como visitante</strong> (sem senha). A linha do tempo mostra cada
+    passo do pedido.</li>
+  <li><strong>Ligue o caos</strong> ("Limite" ou "Fora do ar") e compre de novo. O pedido espera, tenta de novo e
+    chega ao Bling sozinho; o gráfico mostra as falhas e a recuperação. Depois, "Voltar ao normal".</li>
+  <li><strong>Mande o mesmo aviso 50 vezes.</strong> Em "Avisos do Bling", 1 fica gravado e 49 são descartados.</li>
+  <li><strong>Mexa no estoque por fora</strong> e, em "Reconciliação", rode a reconciliação. A caneca a mais volta
+    sozinha; a camiseta que subiu sem explicação espera alguém aprovar, e o painel guarda quem aprovou.</li>
+</ol>
+
+<p class="aviso">O serviço dorme depois de 15 minutos sem visita e leva cerca de 1 minuto para acordar. A
+demonstração recomeça do zero sempre que ele acorda. A integração com o Bling real foi testada à parte (veja os
+ADRs).</p>
+
+<p><a href="https://github.com/Nicolas-Clayton-Parpinelli/hub-integracao-bling">Código, testes e decisões (ADRs)</a> ·
+<a href="/docs">API do hub (OpenAPI)</a></p>
+</html>

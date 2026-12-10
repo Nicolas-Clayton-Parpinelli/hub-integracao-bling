@@ -84,7 +84,9 @@ class Emissor:
                         {"event": envelope["event"], "resultado": "webhook desativado"}
                     )
                     continue
-                status = self._entregar(envelope, copias)
+                # Um aviso pode pedir as próprias cópias (botão "mesmo aviso 50 vezes" do painel),
+                # sem ligar a duplicação para todos os avisos daquele momento.
+                status = self._entregar(envelope, envelope.pop("_copias", copias))
                 ok = any(200 <= s < 300 for s in status)
                 self.registro.append(
                     {

@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     reconciliacao_hora: int = 3
     # Cookie do painel só por HTTPS. Desligado no localhost; ligado no deploy.
     painel_cookie_seguro: bool = False
+    # Botão "Entrar como visitante" no painel: vê tudo com os nomes mascarados. Só age (caos,
+    # aprovar, reprocessar) na demonstração com o Bling falso. Desligado por padrão.
+    painel_visitante: bool = False
     # Token das rotas administrativas e do login do painel.
     admin_token: str = ""
     # Protege os botões do Bling falso (/_caos, /_reset, /_estoque_sem_aviso) quando publicado.

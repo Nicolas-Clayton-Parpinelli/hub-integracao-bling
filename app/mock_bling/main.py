@@ -531,6 +531,34 @@ def estoque_sem_aviso(est: EstadoDep, dados: SaldoSilenciosoIn, _: AdminMock):
     return {"codigo": dados.codigo, "saldo": str(dados.saldo), "aviso": "nenhum"}
 
 
+class EntradaIn(BaseModel):
+    codigo: str
+    quantidade: Decimal = Field(gt=0, le=1000)
+
+
+@app.post("/_demo/entrada-sem-aviso")
+def entrada_sem_aviso(est: EstadoDep, dados: EntradaIn, _: AdminMock):
+    """Mercadoria que entrou no Bling sem aviso: a reconciliação é que tem de perceber."""
+    with est.trava:
+        if not est.entrada_sem_aviso(dados.codigo, dados.quantidade):
+            return JSONResponse({"detail": f"produto {dados.codigo} não existe"}, 404)
+    return {"codigo": dados.codigo, "entrada": str(dados.quantidade)}
+
+
+class AvisoRepetidoIn(BaseModel):
+    codigo: str = "TESTE-CANECA"
+    vezes: int = Field(50, ge=2, le=100)
+
+
+@app.post("/_demo/aviso-repetido")
+def aviso_repetido(est: EstadoDep, dados: AvisoRepetidoIn, _: AdminMock):
+    """O mesmo aviso (mesmo eventId) entregue N vezes: o hub tem de gravar um só."""
+    with est.trava:
+        if not est.aviso_de_estoque_repetido(dados.codigo, dados.vezes):
+            return JSONResponse({"detail": f"produto {dados.codigo} não existe"}, 404)
+    return {"codigo": dados.codigo, "vezes": dados.vezes}
+
+
 @app.post("/_reset")
 def reset(request: Request, _: AdminMock):
     request.app.state.estado = Estado(pedido_baixa_estoque=PEDIDO_BAIXA_ESTOQUE)

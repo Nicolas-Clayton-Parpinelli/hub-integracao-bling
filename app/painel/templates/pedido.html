@@ -4,7 +4,7 @@
 {% block conteudo %}
 <p><a href="/painel/pedidos">← Pedidos</a></p>
 <h1>Pedido {{ p.id_externo }}</h1>
-<p class="sub">{{ p.cliente_nome }} · {{ p.total | brl }} · situação <strong>{{ p.status | replace("_", " ") }}</strong>
+<p class="sub">{{ nome_cliente(p.cliente_nome) }} · {{ p.total | brl }} · situação <strong>{{ p.status | replace("_", " ") }}</strong>
   {% if p.erp_pedido_id %}· no Bling <span class="mono">{{ p.erp_pedido_id }}</span>{% endif %}</p>
 {% if p.ultimo_erro %}<div class="faixa problema">Último erro: {{ p.ultimo_erro }}</div>{% endif %}
 <div class="grade-2">

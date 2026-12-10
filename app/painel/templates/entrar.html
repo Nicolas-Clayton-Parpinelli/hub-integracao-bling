@@ -11,5 +11,13 @@
            style="width:100%;margin-bottom:10px" aria-label="ADMIN_TOKEN">
     <button class="botao">Entrar</button>
   </form>
+  {% if visitante_liberado %}
+  <hr style="border:0;border-top:1px solid var(--linha);margin:18px 0">
+  <p class="sub" style="margin-bottom:8px">Está avaliando o projeto? Entre sem senha: você vê tudo, com os nomes dos
+    clientes mascarados, e pode usar os botões da demonstração.</p>
+  <form method="post" action="/painel/entrar-visitante">
+    <button class="botao secundario">Entrar como visitante</button>
+  </form>
+  {% endif %}
 </div>
 {% endblock %}
