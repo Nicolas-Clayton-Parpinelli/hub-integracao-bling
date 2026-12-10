@@ -1,8 +1,9 @@
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -82,3 +83,11 @@ def saude() -> JSONResponse:
         "endpoints_nivel": v["endpoints_nivel"],
     }
     return JSONResponse(corpo, status_code=503 if v["nivel"] == "problema" else 200)
+
+
+PAGINA_INICIAL = (Path(__file__).parent / "pagina_inicial.html").read_text(encoding="utf-8")
+
+
+@app.get("/", include_in_schema=False)
+def pagina_inicial() -> HTMLResponse:
+    return HTMLResponse(PAGINA_INICIAL)
