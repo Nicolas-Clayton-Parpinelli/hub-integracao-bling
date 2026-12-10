@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime
 from decimal import Decimal
 
@@ -31,6 +32,11 @@ class LojaPedido(Base):
     # pendente -> enviado (o hub confirmou) | falha_envio (o hub não respondeu)
     envio_hub: Mapped[str] = mapped_column(String(20), default="pendente")
     hub_pedido_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Endereço público do pedido. O id é sequencial: na URL, qualquer um via o pedido do outro
+    # trocando o número (IDOR, juiz de segurança). O código é aleatório.
+    codigo: Mapped[str] = mapped_column(
+        String(32), unique=True, default=lambda: secrets.token_urlsafe(12)
+    )
     # Quando o hub confirmou. Um cálculo de estoque feito antes disto não conhecia esta venda.
     confirmado_hub_em: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

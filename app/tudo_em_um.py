@@ -19,6 +19,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.routing import Mount
 
 from app.config import get_settings
@@ -29,6 +30,7 @@ from app.loja import main as loja
 from app.main import app as hub
 from app.main import ciclo_de_vida as ciclo_do_hub
 from app.mock_bling import main as bling_falso
+from app.protecao import Protecao
 
 log = logging.getLogger("tudo_em_um")
 
@@ -98,10 +100,26 @@ async def ciclo_de_vida(_app):
             fila.join(timeout=30)
 
 
+class SoComBlingFalso:
+    """O simulador só responde quando o hub usa o Bling falso. Com o Bling real, /bling-falso
+    some (404): não fica um simulador aberto ao lado da integração de verdade."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and get_settings().erp_backend != "mock":
+            await send({"type": "http.response.start", "status": 404, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        await self.app(scope, receive, send)
+
+
 app = Starlette(
+    middleware=[Middleware(Protecao)],
     routes=[
         Mount("/loja", app=loja.app),
-        Mount("/bling-falso", app=bling_falso.app),
+        Mount("/bling-falso", app=SoComBlingFalso(bling_falso.app)),
         Mount("/", app=hub),
     ],
     lifespan=ciclo_de_vida,

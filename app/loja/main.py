@@ -14,6 +14,7 @@ from app.db import get_engine, get_session
 from app.logs import silenciar_health
 from app.loja import api, servico
 from app.loja.models import LojaPedido, LojaProduto
+from app.protecao import Protecao
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
@@ -44,6 +45,7 @@ async def ciclo_de_vida(_app=None):
 
 app = FastAPI(title="Loja Exemplo", version="0.1.0", lifespan=ciclo_de_vida)
 app.include_router(api.router)
+app.add_middleware(Protecao)
 silenciar_health()
 
 
@@ -53,13 +55,11 @@ def health():
 
 
 @app.get("/", response_class=HTMLResponse)
-def catalogo(request: Request, session: SessionDep, erro: str = ""):
+def catalogo(request: Request, session: SessionDep):
     produtos = session.scalars(
         select(LojaProduto).order_by((LojaProduto.estoque > 0).desc(), LojaProduto.nome)
     ).all()
-    return templates.TemplateResponse(
-        request, "catalogo.html", {"produtos": produtos, "erro": erro}
-    )
+    return templates.TemplateResponse(request, "catalogo.html", {"produtos": produtos, "erro": ""})
 
 
 @app.post("/checkout")
@@ -99,12 +99,16 @@ def _fechar_compra(request: Request, form, session: Session):
             status_code=422,
         )
     servico.enviar_ao_hub(session, pedido)
-    return RedirectResponse(f"{_base(request)}/pedidos/{pedido.id}", status_code=303)
+    return RedirectResponse(f"{_base(request)}/pedidos/{pedido.codigo}", status_code=303)
 
 
-@app.get("/pedidos/{pedido_id}", response_class=HTMLResponse)
-def ver_pedido(request: Request, pedido_id: int, session: SessionDep):
-    pedido = session.get(LojaPedido, pedido_id)
+def _pedido_pelo_codigo(session: Session, codigo: str) -> LojaPedido | None:
+    return session.scalars(select(LojaPedido).where(LojaPedido.codigo == codigo)).first()
+
+
+@app.get("/pedidos/{codigo}", response_class=HTMLResponse)
+def ver_pedido(request: Request, codigo: str, session: SessionDep):
+    pedido = _pedido_pelo_codigo(session, codigo)
     if pedido is None:
         raise HTTPException(404, "Pedido não encontrado")
     return templates.TemplateResponse(
@@ -112,11 +116,11 @@ def ver_pedido(request: Request, pedido_id: int, session: SessionDep):
     )
 
 
-@app.post("/pedidos/{pedido_id}/reenviar")
-def reenviar(request: Request, pedido_id: int, session: SessionDep):
-    pedido = session.get(LojaPedido, pedido_id)
+@app.post("/pedidos/{codigo}/reenviar")
+def reenviar(request: Request, codigo: str, session: SessionDep):
+    pedido = _pedido_pelo_codigo(session, codigo)
     if pedido is None:
         raise HTTPException(404, "Pedido não encontrado")
     if pedido.envio_hub != "enviado":
         servico.enviar_ao_hub(session, pedido)
-    return RedirectResponse(f"{_base(request)}/pedidos/{pedido.id}", status_code=303)
+    return RedirectResponse(f"{_base(request)}/pedidos/{pedido.codigo}", status_code=303)

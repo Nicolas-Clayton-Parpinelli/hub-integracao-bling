@@ -37,7 +37,7 @@ def rodar(nome="Nicolas"):
     r = client.post("/reconciliacao", json={"nome": nome}, headers=ADMIN)
     assert r.status_code == 202
     drenar()
-    return client.get(f"/reconciliacao/{r.json()['id']}").json()
+    return client.get(f"/reconciliacao/{r.json()['id']}", headers=ADMIN).json()
 
 
 def achado(relatorio, sku, campo):
@@ -76,7 +76,9 @@ def test_estoque_que_subiu_no_erp_sem_aviso_espera_aprovacao(session, erp, loja_
     d = achado(rel, CAMISETA, "estoque")
     assert d["acao"] == "pendente" and d["origem_provavel"] == "erp_mudou_sem_aviso"
     assert loja_falsa.estoque[CAMISETA] == 12  # nada subiu sozinho
-    assert [p["id"] for p in client.get("/reconciliacao/pendentes").json()] == [d["id"]]
+    assert [p["id"] for p in client.get("/reconciliacao/pendentes", headers=ADMIN).json()] == [
+        d["id"]
+    ]
 
     r = client.post(
         f"/reconciliacao/divergencias/{d['id']}/aprovar", json={"nome": "Nicolas"}, headers=ADMIN
@@ -180,7 +182,9 @@ def test_aprovar_duas_vezes_da_409(session, erp, loja_falsa):
     r = client.post(url, json={"nome": "B"}, headers=ADMIN)
     assert r.status_code == 409
     assert (
-        client.get(f"/reconciliacao/{d['execucao_id']}").json()["divergencias"][0]["decidido_por"]
+        client.get(f"/reconciliacao/{d['execucao_id']}", headers=ADMIN).json()["divergencias"][0][
+            "decidido_por"
+        ]
         == "A"
     )
 
@@ -202,7 +206,7 @@ def test_aprovar_resolve_as_pendencias_de_rodadas_anteriores(session, erp, loja_
     client.post(
         f"/reconciliacao/divergencias/{segunda['id']}/aprovar", json={"nome": "N"}, headers=ADMIN
     )
-    assert client.get("/reconciliacao/pendentes").json() == []
+    assert client.get("/reconciliacao/pendentes", headers=ADMIN).json() == []
     drenar()
     assert loja_falsa.estoque[CAMISETA] == 20
 
@@ -212,7 +216,7 @@ def test_pendencia_que_some_sozinha_vira_resolvida(session, erp, loja_falsa):
     d = achado(rodar(), CAMISETA, "estoque")
     erp.saldos[502] = Decimal(12)  # o lançamento no Bling foi desfeito
     rodar()
-    rel = client.get(f"/reconciliacao/{d['execucao_id']}").json()
+    rel = client.get(f"/reconciliacao/{d['execucao_id']}", headers=ADMIN).json()
     assert achado(rel, CAMISETA, "estoque")["acao"] == "resolvido"
 
 

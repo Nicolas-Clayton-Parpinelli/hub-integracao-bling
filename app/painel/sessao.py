@@ -48,7 +48,7 @@ def sessao_valida(valor: str | None, agora: float | None = None) -> bool:
     if not valor or valor.count(".") != 2:
         return False
     expira, nonce, assinatura = valor.split(".")
-    if not hmac.compare_digest(assinatura, _assinar(f"{expira}.{nonce}")):
+    if not hmac.compare_digest(assinatura.encode(), _assinar(f"{expira}.{nonce}").encode()):
         return False
     return expira.isdigit() and int(expira) > (agora or time.time())
 
@@ -68,7 +68,7 @@ async def exigir_csrf(request: Request) -> str:
     """Para POST: sessão válida e o token CSRF do formulário batendo com ela."""
     sessao = exigir_sessao(request)
     form = await request.form()
-    if not hmac.compare_digest(str(form.get("csrf", "")), csrf_de(sessao)):
+    if not hmac.compare_digest(str(form.get("csrf", "")).encode(), csrf_de(sessao).encode()):
         raise HTTPException(403, "Formulário expirado: recarregue a página")
     return sessao
 
@@ -81,5 +81,6 @@ def gravar_cookie(resposta, valor: str) -> None:
         httponly=True,
         samesite="strict",
         secure=get_settings().painel_cookie_seguro,
-        path="/painel",
+        # "/" e não "/painel": o início da conexão com o Bling (/bling/login) também exige a sessão.
+        path="/",
     )

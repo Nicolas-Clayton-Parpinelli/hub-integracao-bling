@@ -46,7 +46,7 @@ def assinatura_valida(segredo: str, corpo: bytes, cabecalho: str) -> bool:
     if not segredo or not cabecalho:
         return False
     esperado = "sha256=" + hmac.new(segredo.encode(), corpo, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(esperado, cabecalho.strip())
+    return hmac.compare_digest(esperado.encode(), cabecalho.strip().encode())
 
 
 @dataclass(frozen=True)

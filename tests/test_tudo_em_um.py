@@ -54,7 +54,8 @@ def test_assinatura_do_hub_vale_com_a_loja_montada(catalogo):
     assert servico.get("/loja/api/produtos", headers=cab).status_code == 401
 
 
-def test_tela_de_autorizar_do_bling_falso_escapa_o_state_e_usa_o_prefixo():
+def test_tela_de_autorizar_do_bling_falso_escapa_o_state_e_usa_o_prefixo(monkeypatch):
+    monkeypatch.setattr(get_settings(), "erp_backend", "mock")
     r = servico.get(
         "/bling-falso/Api/v3/oauth/authorize",
         params={
@@ -68,6 +69,7 @@ def test_tela_de_autorizar_do_bling_falso_escapa_o_state_e_usa_o_prefixo():
 
 
 def test_botoes_do_bling_falso_exigem_token_quando_publicado(monkeypatch):
+    monkeypatch.setattr(get_settings(), "erp_backend", "mock")
     monkeypatch.setattr(bling_falso, "ADMIN_TOKEN", "t" * 40)
     assert servico.post("/bling-falso/_caos", json={}).status_code == 401
     assert servico.post("/bling-falso/_reset").status_code == 401
@@ -202,3 +204,16 @@ def test_compra_no_servico_unico_chega_ao_hub_sem_travar(catalogo, monkeypatch):
     finally:
         servidor.should_exit = True
         fio.join(timeout=10)
+
+
+def test_bling_falso_some_quando_o_hub_usa_o_bling_real(monkeypatch):
+    monkeypatch.setattr(get_settings(), "erp_backend", "real")
+    assert servico.get("/bling-falso/_caos").status_code == 404
+
+
+def test_botoes_do_bling_falso_fecham_sem_token_em_producao(monkeypatch):
+    monkeypatch.setattr(get_settings(), "erp_backend", "mock")
+    monkeypatch.setattr(get_settings(), "ambiente", "producao")
+    monkeypatch.setattr(bling_falso, "ADMIN_TOKEN", "")
+    assert servico.delete("/bling-falso/_caos").status_code == 401
+    assert servico.get("/bling-falso/_webhooks").status_code == 401

@@ -68,6 +68,8 @@ templates.env.filters["hora"] = _hora
 templates.env.filters["brl"] = _brl
 templates.env.filters["duracao"] = _duracao
 
+MOTIVOS_PARA_ENTRAR = {"bling": "Entre no painel para conectar a conta do Bling."}
+
 NOMES_NIVEL = {"ok": "Tudo certo", "atencao": "Atenção", "problema": "Problema"}
 templates.env.globals["NOMES_NIVEL"] = NOMES_NIVEL
 
@@ -77,7 +79,13 @@ def _pagina(request: Request, nome: str, sessao_atual: str | None, **contexto):
         csrf=sessao.csrf_de(sessao_atual) if sessao_atual else "",
         modo=get_settings().erp_backend,
         demo=get_settings().demo_recomecar_ao_subir and get_settings().erp_backend == "mock",
-        aviso=request.query_params.get("aviso", ""),
+        # Texto livre da URL só para quem está logado (as mensagens vêm das próprias ações).
+        # Na tela pública de entrar, só códigos conhecidos: nada de texto escolhido por terceiros.
+        aviso=(
+            request.query_params.get("aviso", "")
+            if sessao_atual
+            else MOTIVOS_PARA_ENTRAR.get(request.query_params.get("motivo", ""), "")
+        ),
     )
     return templates.TemplateResponse(request, nome, contexto)
 
@@ -113,7 +121,7 @@ def entrar(request: Request, token: Annotated[str, Form()] = ""):
 @router.post("/sair")
 def sair(_: ComCsrf):
     resposta = RedirectResponse("/painel/entrar", status_code=303)
-    resposta.delete_cookie(sessao.COOKIE, path="/painel")
+    resposta.delete_cookie(sessao.COOKIE, path="/")
     return resposta
 
 

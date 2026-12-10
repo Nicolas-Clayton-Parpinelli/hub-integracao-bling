@@ -47,3 +47,12 @@ def loja_falsa(monkeypatch):
     monkeypatch.setattr(worker, "criar_loja_client", lambda: falsa)
     monkeypatch.setattr(rota_estoque, "criar_loja_client", lambda: falsa)
     return falsa
+
+
+@pytest.fixture(autouse=True)
+def limitador_zerado():
+    """O limite de requisições por IP é global no processo; os testes não devem se somar."""
+    from app import protecao
+
+    protecao.LIMITADOR = protecao.Limitador()
+    yield

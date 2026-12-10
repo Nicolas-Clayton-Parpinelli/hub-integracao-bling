@@ -7,7 +7,7 @@
   <div class="alerta ok">Pedido entregue ao hub (pedido nº {{ pedido.hub_pedido_id }} no hub).</div>
 {% else %}
   <div class="alerta erro">O hub não confirmou o recebimento. O pedido está guardado e pode ser reenviado.
-    <form method="post" action="{{ request.scope.root_path }}/pedidos/{{ pedido.id }}/reenviar" style="margin:0">
+    <form method="post" action="{{ request.scope.root_path }}/pedidos/{{ pedido.codigo }}/reenviar" style="margin:0">
       <button type="submit">Reenviar ao hub</button></form></div>
 {% endif %}
 <div class="cartao">

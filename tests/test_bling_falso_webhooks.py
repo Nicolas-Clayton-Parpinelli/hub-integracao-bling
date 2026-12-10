@@ -111,7 +111,7 @@ def test_ponta_a_ponta_bling_falso_para_o_hub(session, monkeypatch):
     est.emitir("stock.updated", {"produto": {"id": sorted(est.produtos)[0]}})
     emissor.entregar_pendentes()
 
-    resumo = hub_cliente.get("/webhooks/resumo").json()
+    resumo = hub_cliente.get("/webhooks/resumo", headers={"X-Admin-Token": "admin-teste"}).json()
     assert resumo["unicos"] == 1 and resumo["descartados_por_duplicidade"] == 49
     assert resumo["por_status"] == {"enfileirado": 1}
 

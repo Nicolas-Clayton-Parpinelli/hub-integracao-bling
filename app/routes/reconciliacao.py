@@ -31,7 +31,7 @@ def rodar_agora(corpo: Quem, session: SessionDep, _: Admin):
 
 
 @router.get("")
-def listar(session: SessionDep, limite: int = 20):
+def listar(session: SessionDep, _: Admin, limite: int = 20):
     execucoes = session.scalars(
         select(ReconciliacaoExecucao).order_by(ReconciliacaoExecucao.id.desc()).limit(limite)
     )
@@ -39,7 +39,7 @@ def listar(session: SessionDep, limite: int = 20):
 
 
 @router.get("/pendentes")
-def pendentes(session: SessionDep):
+def pendentes(session: SessionDep, _: Admin):
     linhas = session.scalars(
         select(Divergencia).where(Divergencia.acao == "pendente").order_by(Divergencia.id)
     )
@@ -47,7 +47,7 @@ def pendentes(session: SessionDep):
 
 
 @router.get("/{execucao_id}")
-def relatorio(execucao_id: int, session: SessionDep):
+def relatorio(execucao_id: int, session: SessionDep, _: Admin):
     execucao = session.get(ReconciliacaoExecucao, execucao_id)
     if execucao is None:
         raise HTTPException(404, "Rodada não encontrada")

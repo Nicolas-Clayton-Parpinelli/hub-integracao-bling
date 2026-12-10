@@ -14,6 +14,7 @@ from app.metricas import MedirApi, descarregar_em_segundo_plano
 from app.painel import dados as painel_dados
 from app.painel import rotas as painel
 from app.painel.sessao import PrecisaEntrar
+from app.protecao import Protecao
 from app.routes import bling_auth, estoque, fila, pedidos, reconciliacao, webhooks
 
 
@@ -28,6 +29,7 @@ async def ciclo_de_vida(_app: FastAPI):
 
 app = FastAPI(title="Hub de integração Bling", version="0.3.0", lifespan=ciclo_de_vida)
 app.add_middleware(MedirApi)
+app.add_middleware(Protecao)  # por último = mais de fora
 app.include_router(bling_auth.router)
 app.include_router(pedidos.router)
 app.include_router(fila.router)
