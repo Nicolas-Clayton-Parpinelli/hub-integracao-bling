@@ -2,6 +2,7 @@
 este isola a loja: trocar por Nuvemshop ou Shopify seria outra implementação."""
 
 import json
+from datetime import datetime
 from decimal import Decimal
 
 import httpx2
@@ -66,11 +67,17 @@ class LojaClient:
             return None
 
     def atualizar_produto(
-        self, sku: str, disponivel_erp: int | None = None, preco: Decimal | None = None
+        self,
+        sku: str,
+        disponivel_erp: int | None = None,
+        preco: Decimal | None = None,
+        calculado_em: datetime | None = None,
     ) -> dict:
         dados = {}
         if disponivel_erp is not None:
             dados["disponivel_erp"] = disponivel_erp
+        if calculado_em is not None:
+            dados["calculado_em"] = calculado_em.isoformat()
         if preco is not None:
             dados["preco"] = str(preco)
         return self._requisitar("PUT", f"/api/produtos/{sku}", dados, rotulo="/api/produtos/{sku}")

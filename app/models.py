@@ -49,7 +49,16 @@ class Pedido(Base):
     """Pedido recebido de um canal de venda (a loja) e o seu estado no ERP."""
 
     __tablename__ = "pedidos"
-    __table_args__ = (UniqueConstraint("origem", "id_externo", name="uq_pedido_origem_externo"),)
+    __table_args__ = (
+        UniqueConstraint("origem", "id_externo", name="uq_pedido_origem_externo"),
+        # Reservas por SKU: itens @> '[{"sku": ...}]' a cada recálculo e na reconciliação.
+        Index(
+            "ix_pedidos_itens_gin",
+            "itens",
+            postgresql_using="gin",
+            postgresql_ops={"itens": "jsonb_path_ops"},
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     origem: Mapped[str] = mapped_column(String(30))
@@ -60,7 +69,7 @@ class Pedido(Base):
     cliente_documento: Mapped[str] = mapped_column(String(14), default="")
     itens: Mapped[list] = mapped_column(JSONB)
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-    erp_pedido_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    erp_pedido_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     # Situação do pedido no ERP (6 em aberto, 9 atendido...), relida quando o estoque é
     # recalculado. Decide se o pedido ainda reserva estoque.
     erp_situacao_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -94,7 +103,7 @@ class ProdutoErp(Base):
 
     provider: Mapped[str] = mapped_column(String(30), primary_key=True)
     codigo: Mapped[str] = mapped_column(String(60), primary_key=True)
-    erp_id: Mapped[int] = mapped_column(BigInteger)
+    erp_id: Mapped[int] = mapped_column(BigInteger, index=True)  # aviso do ERP traz só o id
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -120,6 +129,7 @@ class Tarefa(Base):
     __tablename__ = "tarefas"
     __table_args__ = (
         Index("ix_tarefas_fila", "status", "proxima_execucao"),
+        Index("ix_tarefas_chave", "chave"),
         # Reler um recurso (ex.: estoque do produto 7): no máximo UMA tarefa esperando.
         # Só 'pendente': um aviso que chega enquanto a releitura roda precisa de outra tarefa,
         # senão a última mudança se perde.

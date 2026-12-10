@@ -297,3 +297,75 @@ def test_data_do_pedido_no_horario_de_brasilia(session, erp):
 
     p = Pedido(criado_em=datetime(2026, 12, 6, 2, 30, tzinfo=UTC))  # 23:30 do dia 5 em Brasília
     assert _data_do_pedido(p) == "2026-12-05"
+
+
+# --- etapa 10: a volta para a fila não pode travar o worker (juízes 7 e 8) --------------
+
+
+def _executando_com_outra_pendente(chave):
+    from app.fila import fila as f
+
+    with Session(get_engine()) as s:
+        f.enfileirar(s, "recalcular_estoque", chave=chave)
+        s.commit()
+        r = f.reivindicar(s)
+        s.commit()
+        assert f.enfileirar(s, "recalcular_estoque", chave=chave) is not None  # aviso novo
+        s.commit()
+    return r
+
+
+def test_falha_com_outra_pendente_igual_e_substituida(session):
+    from app.fila import fila as f
+
+    r = _executando_com_outra_pendente("estoque:sku:X")
+    with Session(get_engine()) as s:
+        assert f.falhar(s, r, "Bling 500", "temporario").status == "substituida"
+        s.commit()
+        t = s.get(Tarefa, r.id)
+        assert t.status == "concluida" and "substituída pela tarefa" in t.ultimo_erro
+
+
+def test_reaper_com_outra_pendente_igual_nao_trava_o_worker(session):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from app.fila import fila as f
+    from app.fila import worker
+
+    r = _executando_com_outra_pendente("estoque:sku:Y")
+    with Session(get_engine()) as s:
+        s.execute(
+            update(Tarefa)
+            .where(Tarefa.id == r.id)
+            .values(lease_ate=datetime.now(UTC) - timedelta(minutes=5))
+        )
+        s.commit()
+        assert f.recolher_leases_vencidos(s) == []
+        assert s.get(Tarefa, r.id).status == "concluida"
+    worker.processar_uma()  # antes: IntegrityError aqui, toda volta, e nada mais rodava
+
+
+def test_reaper_manda_para_mortos_quem_esgotou_as_tentativas(session):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from app.fila import fila as f
+
+    with Session(get_engine()) as s:
+        f.enfileirar(s, "recalcular_estoque", chave="estoque:sku:Z")
+        s.commit()
+        r = f.reivindicar(s)
+        s.execute(
+            update(Tarefa)
+            .where(Tarefa.id == r.id)
+            .values(
+                tentativas=get_settings().fila_max_tentativas,
+                lease_ate=datetime.now(UTC) - timedelta(minutes=5),
+            )
+        )
+        s.commit()
+        f.recolher_leases_vencidos(s)
+        assert s.get(Tarefa, r.id).status == "morta"

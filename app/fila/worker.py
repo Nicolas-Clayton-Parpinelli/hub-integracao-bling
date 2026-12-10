@@ -11,7 +11,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from app import metricas
+from app import metricas, retencao
 from app.canal.loja import CanalError, criar_loja_client
 from app.config import get_settings
 from app.db import get_engine
@@ -123,7 +123,7 @@ def _registrar_falha(r: fila.Reivindicada, exc: Exception) -> None:
             s.rollback()
             return
         pedido = s.get(Pedido, r.pedido_id) if r.pedido_id else None
-        if pedido is not None and pedido.status != "enviado":
+        if pedido is not None and pedido.status != "enviado" and decisao.status in STATUS_DO_PEDIDO:
             pedido.status = STATUS_DO_PEDIDO[decisao.status]
             pedido.ultimo_erro = str(exc)
             if decisao.status == "pendente":
@@ -173,6 +173,7 @@ def tarefas_do_minuto() -> None:
     with Session(get_engine()) as s:
         refeitas = processamento.varrer_agrupados(s)
         metricas.apagar_antigas(s)
+        retencao.limpar(s)
         s.commit()
     if refeitas:
         log.info("%s aviso(s) agrupado(s) sem tarefa viva: releitura enfileirada de novo", refeitas)

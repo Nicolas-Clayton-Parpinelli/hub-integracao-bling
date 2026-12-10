@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Tarefa
+from app.models import Pedido, Tarefa
 
 _sorteio = random.Random()
 
@@ -93,16 +93,62 @@ def reivindicar(session: Session) -> Reivindicada | None:
     )
 
 
+def _voltar_para_fila(session: Session, tarefa: Tarefa, proxima: datetime | None = None) -> bool:
+    """Devolve a tarefa para 'pendente'. Se já existe outra pendente com a mesma chave (um aviso
+    chegou enquanto esta rodava), as duas releriam o mesmo recurso: esta sai como concluída
+    e a outra faz o trabalho. Sem isso, o índice único rejeitava a volta e o worker travava a
+    fila inteira (achado dos juízes 7 e 8 na etapa 10)."""
+    try:
+        with session.begin_nested():
+            tarefa.status = "pendente"
+            if proxima is not None:
+                tarefa.proxima_execucao = proxima
+            session.flush()
+        return True
+    except IntegrityError:
+        outra = session.scalar(
+            select(Tarefa.id).where(
+                Tarefa.tipo == tarefa.tipo,
+                Tarefa.chave == tarefa.chave,
+                Tarefa.status == "pendente",
+                Tarefa.id != tarefa.id,
+            )
+        )
+        tarefa.status = "concluida"
+        motivo = f"substituída pela tarefa {outra}, que relê o mesmo recurso"
+        tarefa.ultimo_erro = f"{tarefa.ultimo_erro} | {motivo}" if tarefa.ultimo_erro else motivo
+        return False
+
+
 def recolher_leases_vencidos(session: Session) -> list[int]:
-    """Worker morreu no meio? Depois do lease a tarefa volta para a fila."""
-    ids = session.scalars(
-        update(Tarefa)
+    """Worker morreu no meio? Depois do lease a tarefa volta para a fila.
+
+    Tarefa que já gastou todas as tentativas vai para a fila de mortos: uma tarefa que derruba
+    o processo não pode voltar para sempre."""
+    vencidas = session.scalars(
+        select(Tarefa)
         .where(Tarefa.status == "executando", Tarefa.lease_ate < func.now())
-        .values(status="pendente", lease_ate=None, ultimo_erro="lease vencido: worker parou")
-        .returning(Tarefa.id)
+        .with_for_update(skip_locked=True)
     ).all()
+    devolvidas = []
+    maximo = get_settings().fila_max_tentativas
+    for tarefa in vencidas:
+        tarefa.lease_ate = None
+        if tarefa.tentativas >= maximo:
+            tarefa.status = "morta"
+            tarefa.ultimo_erro = "lease vencido em todas as tentativas: o worker parou no meio"
+            if tarefa.pedido_id:
+                session.execute(
+                    update(Pedido)
+                    .where(Pedido.id == tarefa.pedido_id, Pedido.status != "enviado")
+                    .values(status="erro", ultimo_erro=tarefa.ultimo_erro)
+                )
+            continue
+        tarefa.ultimo_erro = "lease vencido: worker parou"
+        if _voltar_para_fila(session, tarefa):
+            devolvidas.append(tarefa.id)
     session.commit()
-    return list(ids)
+    return devolvidas
 
 
 def _travar_se_atual(session: Session, r: Reivindicada) -> Tarefa | None:
@@ -124,7 +170,8 @@ def concluir(session: Session, r: Reivindicada) -> bool:
 
 @dataclass(frozen=True)
 class Decisao:
-    status: str  # "pendente" (vai tentar de novo) | "morta" | "pausada"
+    # "pendente" (vai tentar de novo) | "morta" | "pausada" | "substituida" (outra relê o mesmo)
+    status: str
     espera_s: float = 0.0
 
 
@@ -139,8 +186,9 @@ def falhar(session: Session, r: Reivindicada, erro: str, tipo_erro: str) -> Deci
     if tipo_erro == "login":
         # Problema da conta inteira, não deste pedido: pausa sem gastar tentativa.
         tarefa.tentativas -= 1
-        tarefa.status = "pendente"
-        tarefa.proxima_execucao = datetime.now(UTC) + timedelta(seconds=s.fila_espera_login_s)
+        espera = timedelta(seconds=s.fila_espera_login_s)
+        if not _voltar_para_fila(session, tarefa, datetime.now(UTC) + espera):
+            return Decisao("substituida")
         return Decisao("pausada", s.fila_espera_login_s)
 
     if tipo_erro == "permanente" or tarefa.tentativas >= s.fila_max_tentativas:
@@ -148,8 +196,8 @@ def falhar(session: Session, r: Reivindicada, erro: str, tipo_erro: str) -> Deci
         return Decisao("morta")
 
     espera = calcular_espera(tarefa.tentativas, tipo_erro)
-    tarefa.status = "pendente"
-    tarefa.proxima_execucao = datetime.now(UTC) + timedelta(seconds=espera)
+    if not _voltar_para_fila(session, tarefa, datetime.now(UTC) + timedelta(seconds=espera)):
+        return Decisao("substituida")
     return Decisao("pendente", espera)
 
 

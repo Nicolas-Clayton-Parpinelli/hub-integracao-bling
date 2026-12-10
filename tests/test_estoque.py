@@ -189,10 +189,10 @@ def test_venda_no_meio_do_calculo_e_corrigida_pela_tarefa_seguinte(session, erp,
     original = loja_falsa.atualizar_produto
     vendeu = []
 
-    def venda_no_meio(sku, disponivel_erp=None, preco=None):
+    def venda_no_meio(sku, disponivel_erp=None, preco=None, calculado_em=None):
         if sku == CANECA and not vendeu:
             vendeu.append(compra("LOJA-000009", canecas=3))  # entra antes do valor chegar
-        return original(sku, disponivel_erp, preco)
+        return original(sku, disponivel_erp, preco, calculado_em)
 
     loja_falsa.atualizar_produto = venda_no_meio
     client_resync(apenas=[CANECA])

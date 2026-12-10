@@ -3,7 +3,7 @@ import logging
 from decimal import Decimal
 
 import httpx2
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -118,6 +118,7 @@ def enviar_ao_hub(session: Session, pedido: LojaPedido, transport=None) -> None:
     if ok:
         pedido.envio_hub = "enviado"
         pedido.hub_pedido_id = resp.json().get("pedido_id")
+        pedido.confirmado_hub_em = func.now()
     else:
         pedido.envio_hub = "falha_envio"
     session.commit()
