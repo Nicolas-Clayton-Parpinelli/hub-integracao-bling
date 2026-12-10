@@ -68,8 +68,8 @@ def test_sessao_vencida_ou_adulterada_nao_vale(session):
     velha = sessao.nova_sessao(agora=time.time() - sessao.DURACAO_S - 1)
     assert not sessao.sessao_valida(velha)
     boa = sessao.nova_sessao()
-    expira, nonce, assinatura = boa.split(".")
-    assert not sessao.sessao_valida(f"{int(expira) + 999999}.{nonce}.{assinatura}")
+    expira, nonce, papel, assinatura = boa.split(".")
+    assert not sessao.sessao_valida(f"{int(expira) + 999999}.{nonce}.{papel}.{assinatura}")
 
 
 def test_trocar_o_token_derruba_as_sessoes(session, monkeypatch):
@@ -202,8 +202,12 @@ def test_caos_so_existe_com_o_bling_falso(session, monkeypatch):
         def raise_for_status(self):
             pass
 
+        def json(self):
+            return {}
+
     monkeypatch.setattr(
-        "app.painel.rotas.httpx2.post", lambda url, **kw: chamadas.append((url, kw)) or Resp()
+        "app.painel.rotas.httpx2.request",
+        lambda metodo, url, **kw: chamadas.append((url, kw)) or Resp(),
     )
     nav = logado()
     monkeypatch.setattr(get_settings(), "erp_backend", "real")
@@ -211,7 +215,9 @@ def test_caos_so_existe_com_o_bling_falso(session, monkeypatch):
     assert "Teste de caos" not in nav.get("/painel").text
     monkeypatch.setattr(get_settings(), "erp_backend", "mock")
     assert nav.post("/painel/caos/limite", data={"csrf": csrf(nav)}).status_code == 303
-    assert chamadas[0][0].endswith("/_caos") and chamadas[0][1]["json"] == {"taxa_429": 0.5}
+    posts = [c for c in chamadas if c[1].get("json")]  # o GET /_caos da tela não conta
+    assert posts[0][0].endswith("/_caos") and posts[0][1]["json"] == {"taxa_429": 0.5}
+    assert posts[0][1]["headers"]["X-Admin-Token"] == get_settings().mock_bling_admin_token
 
 
 def test_sair_apaga_o_cookie(session):
@@ -362,3 +368,111 @@ def test_cor_da_falha_vem_com_o_motivo_e_virgula(session):
         s.commit()
     texto = logado().get("/painel").text
     assert "0,0% · 429" in texto and 'title="1 resposta(s) 429' in texto
+
+
+# --- visitante (etapa 10, juiz de produto) --------------------------------------------
+
+
+@pytest.fixture
+def visitante_liberado(monkeypatch):
+    monkeypatch.setattr(get_settings(), "painel_visitante", True)
+
+
+def visitante():
+    nav = navegador()
+    assert nav.post("/painel/entrar-visitante").status_code == 303
+    return nav
+
+
+def _modo_demo(monkeypatch, ligado=True):
+    monkeypatch.setattr(get_settings(), "erp_backend", "mock" if ligado else "real")
+    monkeypatch.setattr(get_settings(), "demo_recomecar_ao_subir", ligado)
+
+
+def test_visitante_desligado_por_padrao(session):
+    assert navegador().post("/painel/entrar-visitante").status_code == 404
+    assert "Entrar como visitante" not in navegador().get("/painel/entrar").text
+
+
+def test_visitante_ve_nomes_mascarados(session, visitante_liberado):
+    enviar_webhook(pedido_da_loja())  # cliente "Ana Souza"
+    nav = visitante()
+    assert (
+        "Ana S." in nav.get("/painel/pedidos").text
+        and "Souza" not in nav.get("/painel/pedidos").text
+    )
+    assert "Souza" not in nav.get("/painel/pedidos/1").text
+    assert "Ana Souza" in logado().get("/painel/pedidos").text
+
+
+def test_visitante_nao_vira_admin_editando_o_cookie(session, visitante_liberado):
+    nav = visitante()
+    valor = nav.cookies.get(sessao.COOKIE)
+    assert sessao.sessao_valida(valor) == "visitante"
+    expira, nonce, _, assinatura = valor.split(".")
+    assert sessao.sessao_valida(f"{expira}.{nonce}.admin.{assinatura}") is None
+
+
+def test_visitante_so_olha_com_o_bling_real(session, visitante_liberado, monkeypatch):
+    _modo_demo(monkeypatch, ligado=False)
+    tid = _matar_uma_tarefa()
+    nav = visitante()
+    assert '<button class="botao">Reprocessar</button>' not in nav.get("/painel/fila").text
+    r = nav.post(f"/painel/fila/{tid}/reprocessar", data={"csrf": csrf(nav)})
+    assert r.status_code == 403
+
+
+def test_visitante_age_na_demo_e_fica_registrado_como_visitante(
+    session, visitante_liberado, monkeypatch
+):
+    _modo_demo(monkeypatch)
+    did = _pendencia()
+    nav = visitante()
+    nav.post(
+        f"/painel/reconciliacao/{did}/aprovar", data={"csrf": csrf(nav), "nome": "Recrutadora"}
+    )
+    with Session(get_engine()) as s:
+        assert s.get(Divergencia, did).decidido_por == "Recrutadora (visitante)"
+
+
+def test_visitante_nao_conecta_o_bling(session, visitante_liberado):
+    r = visitante().get("/bling/login")
+    assert r.status_code == 303 and "/painel/entrar" in r.headers["location"]
+
+
+def test_botoes_de_demonstracao(session, monkeypatch):
+    from app.loja.models import LojaProduto
+    from app.loja.servico import semear_catalogo
+    from app.painel import rotas
+
+    _modo_demo(monkeypatch)
+    chamadas = []
+    monkeypatch.setattr(
+        rotas,
+        "_bling_falso",
+        lambda m, r, json=None, timeout=5: chamadas.append((m, r, json)) or {},
+    )
+    with Session(get_engine()) as s:
+        semear_catalogo(s)
+        s.commit()
+    nav = logado()
+    r = nav.post("/painel/demo/aviso-repetido", data={"csrf": csrf(nav)})
+    assert r.headers["location"].startswith("/painel/avisos")
+    assert ("POST", "/_demo/aviso-repetido", {"codigo": "TESTE-CANECA", "vezes": 50}) in chamadas
+    r = nav.post("/painel/demo/estoque-por-fora", data={"csrf": csrf(nav)})
+    assert r.headers["location"].startswith("/painel/reconciliacao")
+    with Session(get_engine()) as s:
+        caneca = s.query(LojaProduto).filter(LojaProduto.sku == "TESTE-CANECA").one()
+        assert caneca.estoque == 25 + 15
+
+
+def test_painel_mostra_qual_caos_esta_ligado(session, monkeypatch):
+    from app.painel import rotas
+
+    _modo_demo(monkeypatch)
+    monkeypatch.setattr(
+        rotas,
+        "_bling_falso",
+        lambda m, r, json=None, timeout=5: {"taxa_429": 0.5, "taxa_500": 0, "latencia_ms": 0},
+    )
+    assert "metade das chamadas recebe limite (429)" in logado().get("/painel").text

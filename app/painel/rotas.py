@@ -14,11 +14,12 @@ import httpx2
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.db import get_session
+from app.loja.models import LojaProduto
 from app.models import (
     Divergencia,
     Pedido,
@@ -34,8 +35,8 @@ FUSO = ZoneInfo("America/Sao_Paulo")
 router = APIRouter(prefix="/painel", include_in_schema=False)
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 SessionDep = Annotated[Session, Depends(get_session)]
-Logado = Annotated[str, Depends(sessao.exigir_sessao)]
-ComCsrf = Annotated[str, Depends(sessao.exigir_csrf)]
+Logado = Annotated[sessao.Sessao, Depends(sessao.exigir_sessao)]
+ComCsrf = Annotated[sessao.Sessao, Depends(sessao.exigir_csrf)]
 
 
 def _hora(valor, formato="%d/%m %H:%M:%S"):
@@ -74,9 +75,22 @@ NOMES_NIVEL = {"ok": "Tudo certo", "atencao": "Atenção", "problema": "Problema
 templates.env.globals["NOMES_NIVEL"] = NOMES_NIVEL
 
 
-def _pagina(request: Request, nome: str, sessao_atual: str | None, **contexto):
+def _nome_publico(nome: str | None) -> str:
+    """Para o visitante: 'Ana Souza' vira 'Ana S.'. Dado pessoal não aparece inteiro."""
+    partes = (nome or "").split()
+    if not partes:
+        return "—"
+    return partes[0] if len(partes) == 1 else f"{partes[0]} {partes[-1][0]}."
+
+
+def _pagina(request: Request, nome: str, sessao_atual: sessao.Sessao | None, **contexto):
+    visitante = sessao_atual is not None and not sessao_atual.admin
     contexto.update(
-        csrf=sessao.csrf_de(sessao_atual) if sessao_atual else "",
+        csrf=sessao.csrf_de(sessao_atual.valor) if sessao_atual else "",
+        visitante=visitante,
+        pode_agir=bool(sessao_atual and sessao_atual.pode_agir()),
+        nome_cliente=_nome_publico if visitante else (lambda n: n or "—"),
+        visitante_liberado=get_settings().painel_visitante,
         modo=get_settings().erp_backend,
         demo=get_settings().demo_recomecar_ao_subir and get_settings().erp_backend == "mock",
         # Texto livre da URL só para quem está logado (as mensagens vêm das próprias ações).
@@ -118,6 +132,16 @@ def entrar(request: Request, token: Annotated[str, Form()] = ""):
     return resposta
 
 
+@router.post("/entrar-visitante")
+def entrar_como_visitante():
+    """Para quem avalia o projeto sem o token: vê tudo, com nomes mascarados."""
+    if not get_settings().painel_visitante or not get_settings().admin_token:
+        raise HTTPException(404)
+    resposta = RedirectResponse("/painel", status_code=303)
+    sessao.gravar_cookie(resposta, sessao.nova_sessao(papel="visitante"))
+    return resposta
+
+
 @router.post("/sair")
 def sair(_: ComCsrf):
     resposta = RedirectResponse("/painel/entrar", status_code=303)
@@ -130,7 +154,9 @@ def sair(_: ComCsrf):
 
 @router.get("", response_class=HTMLResponse)
 def visao_geral(request: Request, session: SessionDep, logado: Logado):
-    return _pagina(request, "visao.html", logado, v=dados.visao_geral(session))
+    return _pagina(
+        request, "visao.html", logado, v=dados.visao_geral(session), caos_atual=_caos_atual()
+    )
 
 
 @router.get("/pedidos", response_class=HTMLResponse)
@@ -207,7 +233,8 @@ def reconciliacao_pagina(request: Request, session: SessionDep, logado: Logado):
 
 
 @router.post("/fila/{tarefa_id}/reprocessar")
-def reprocessar(tarefa_id: int, session: SessionDep, _: ComCsrf):
+def reprocessar(tarefa_id: int, session: SessionDep, quem: ComCsrf):
+    sessao.exigir_quem_pode_agir(quem)
     try:
         reprocessar_tarefa(session, tarefa_id)
     except HTTPException as exc:
@@ -216,10 +243,11 @@ def reprocessar(tarefa_id: int, session: SessionDep, _: ComCsrf):
 
 
 @router.post("/reconciliacao/rodar")
-def rodar_reconciliacao(session: SessionDep, _: ComCsrf, nome: Annotated[str, Form()] = ""):
+def rodar_reconciliacao(session: SessionDep, quem: ComCsrf, nome: Annotated[str, Form()] = ""):
+    sessao.exigir_quem_pode_agir(quem)
     if not nome.strip():
         return _voltar("/painel/reconciliacao", "Informe seu nome para rodar")
-    execucao = reconciliacao.iniciar_manual(session, nome.strip()[:120])
+    execucao = reconciliacao.iniciar_manual(session, _assinatura(nome, quem))
     session.commit()
     return _voltar("/painel/reconciliacao", f"Rodada {execucao.id} na fila")
 
@@ -229,20 +257,27 @@ def decidir(
     divergencia_id: int,
     decisao: str,
     session: SessionDep,
-    _: ComCsrf,
+    quem: ComCsrf,
     nome: Annotated[str, Form()] = "",
 ):
+    sessao.exigir_quem_pode_agir(quem)
     acao = {"aprovar": reconciliacao.aprovar, "rejeitar": reconciliacao.rejeitar}.get(decisao)
     if acao is None:
         raise HTTPException(404)
     try:
-        alvo = acao(session, divergencia_id, nome[:120])
+        alvo = acao(session, divergencia_id, _assinatura(nome, quem) if nome.strip() else "")
     except reconciliacao.DecisaoInvalida as exc:
         session.rollback()
         return _voltar("/painel/reconciliacao", str(exc))
     session.commit()
     verbo = "aprovada" if decisao == "aprovar" else "rejeitada"
     return _voltar("/painel/reconciliacao", f"Divergência de {alvo.sku} {verbo} por {nome}")
+
+
+def _assinatura(nome: str, quem: sessao.Sessao) -> str:
+    """O registro diz quem decidiu e com que acesso: '(visitante)' não se confunde com o dono."""
+    nome = nome.strip()[:100]
+    return nome if quem.admin else f"{nome} (visitante)"
 
 
 # Botões do teste de caos: só existem com o Bling falso. Nunca mexem no Bling real.
@@ -255,22 +290,86 @@ CAOS = {
 }
 
 
-@router.post("/caos/{perfil}")
-def caos(perfil: str, _: ComCsrf):
+def _bling_falso(metodo: str, rota: str, json: dict | None = None, timeout: float = 5):
+    """Botões de demonstração: só existem com o Bling falso. Nunca mexem no Bling real."""
     s = get_settings()
     if s.erp_backend != "mock":
-        raise HTTPException(404, "O caos só existe com o Bling falso")
+        raise HTTPException(404, "Só existe com o Bling falso")
+    resp = httpx2.request(
+        metodo,
+        f"{s.mock_bling_url_interna}{rota}",
+        json=json,
+        headers={"X-Admin-Token": s.mock_bling_admin_token},
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _caos_atual() -> str | None:
+    """Qual perfil de caos está ligado, para o botão não ser um tiro no escuro."""
+    if get_settings().erp_backend != "mock":
+        return None
+    try:
+        atual = _bling_falso("GET", "/_caos", timeout=1)
+    except (httpx2.HTTPError, HTTPException):
+        return "desconhecido"
+    for nome, perfil in CAOS.items():
+        if all(float(atual.get(k, 0)) == float(v) for k, v in perfil.items()) and all(
+            float(atual.get(k, 0)) == 0
+            for k in ("taxa_429", "taxa_500", "latencia_ms")
+            if k not in perfil
+        ):
+            return nome
+    return "personalizado"
+
+
+@router.post("/caos/{perfil}")
+def caos(perfil: str, quem: ComCsrf):
+    sessao.exigir_quem_pode_agir(quem)
     if perfil not in CAOS:
         raise HTTPException(404, "Perfil de caos desconhecido")
     try:
-        resp = httpx2.post(
-            f"{s.mock_bling_url_interna}/_caos",
-            json=CAOS[perfil],
-            headers={"X-Admin-Token": s.mock_bling_admin_token},
-            timeout=5,
-        )
-        resp.raise_for_status()
+        _bling_falso("POST", "/_caos", CAOS[perfil])
     except httpx2.HTTPError:
         return _voltar("/painel", "O Bling falso não respondeu")
     texto = "Bling falso de volta ao normal" if perfil == "normal" else f"Caos ligado: {perfil}"
     return _voltar("/painel", texto)
+
+
+@router.post("/demo/aviso-repetido")
+def demo_aviso_repetido(quem: ComCsrf):
+    """Momento 2 do plano: o mesmo aviso 50 vezes vira um registro só."""
+    sessao.exigir_quem_pode_agir(quem)
+    try:
+        _bling_falso("POST", "/_demo/aviso-repetido", {"codigo": "TESTE-CANECA", "vezes": 50})
+    except httpx2.HTTPError:
+        return _voltar("/painel", "O Bling falso não respondeu")
+    return _voltar(
+        "/painel/avisos",
+        "O Bling falso mandou o mesmo aviso 50 vezes. "
+        "Em alguns segundos: 1 único e 49 descartados.",
+    )
+
+
+@router.post("/demo/estoque-por-fora")
+def demo_estoque_por_fora(session: SessionDep, quem: ComCsrf):
+    """Momento 3 do plano: estoque mexido por fora nos dois lados, para a reconciliação achar."""
+    sessao.exigir_quem_pode_agir(quem)
+    try:
+        _bling_falso(
+            "POST", "/_demo/entrada-sem-aviso", {"codigo": "TESTE-CAM-P", "quantidade": "8"}
+        )
+    except httpx2.HTTPError:
+        return _voltar("/painel", "O Bling falso não respondeu")
+    session.execute(
+        update(LojaProduto)
+        .where(LojaProduto.sku == "TESTE-CANECA")
+        .values(estoque=LojaProduto.estoque + 15)
+    )
+    session.commit()
+    return _voltar(
+        "/painel/reconciliacao",
+        "Por fora: o Bling ganhou 8 camisetas sem aviso e a loja ganhou 15 canecas a mais. "
+        "Rode a reconciliação: a caneca volta sozinha e a camiseta espera a sua aprovação.",
+    )

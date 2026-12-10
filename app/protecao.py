@@ -22,6 +22,7 @@ LIMITES = {
     ("POST", "/loja/checkout"): (10, 60),
     ("POST", "/checkout"): (10, 60),  # loja sem prefixo (compose)
     ("POST", "/painel/entrar"): (10, 60),
+    ("POST", "/painel/entrar-visitante"): (10, 60),
     ("GET", "/bling/login"): (10, 60),
 }
 

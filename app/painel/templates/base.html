@@ -84,7 +84,7 @@
 <body>
 <header>
   <div class="topo">
-    <span class="marca">Hub Bling · painel</span>
+    <span class="marca">Hub Bling · painel{% if visitante %} <span class="selo atencao" style="margin-left:6px">visitante</span>{% endif %}</span>
     {% if csrf %}
     <a href="/painel" class="{{ 'ativo' if aba == 'visao' }}">Visão geral</a>
     <a href="/painel/pedidos" class="{{ 'ativo' if aba == 'pedidos' }}">Pedidos</a>

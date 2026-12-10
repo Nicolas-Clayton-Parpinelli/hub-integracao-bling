@@ -28,7 +28,7 @@ COOKIE_STATE = "bling_oauth_state"
 def login(request: Request, session: SessionDep):
     """Só quem está logado no painel conecta a conta: sem isso, qualquer pessoa trocava o
     login do hub pelo dela (juiz de segurança, etapa 10)."""
-    if not sessao.sessao_valida(request.cookies.get(sessao.COOKIE)):
+    if sessao.sessao_valida(request.cookies.get(sessao.COOKIE)) != "admin":
         return RedirectResponse("/painel/entrar?motivo=bling", status_code=303)
     try:
         url = bling_oauth.url_de_autorizacao(session)

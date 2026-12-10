@@ -90,19 +90,40 @@ class Estado:
         self._semear()
         self._avisar = True
 
-    def emitir(self, evento: str, dados: dict) -> None:
-        """Mesmo envelope do Bling real: eventId, date, version, event, companyId, data."""
+    def emitir(self, evento: str, dados: dict, copias: int | None = None) -> None:
+        """Mesmo envelope do Bling real: eventId, date, version, event, companyId, data.
+        copias: entrega este aviso N vezes (o mesmo eventId), como o Bling às vezes faz."""
         if self._avisar:
-            self.saida.append(
-                {
-                    "eventId": str(uuid.uuid4()),
-                    "date": datetime.now(UTC).isoformat(timespec="seconds"),
-                    "version": "v1",
-                    "event": evento,
-                    "companyId": self.company_id,
-                    "data": dados,
-                }
-            )
+            envelope = {
+                "eventId": str(uuid.uuid4()),
+                "date": datetime.now(UTC).isoformat(timespec="seconds"),
+                "version": "v1",
+                "event": evento,
+                "companyId": self.company_id,
+                "data": dados,
+            }
+            if copias:
+                envelope["_copias"] = copias
+            self.saida.append(envelope)
+
+    def entrada_sem_aviso(self, codigo: str, quantidade: Decimal) -> bool:
+        pid = next((i for i, p in self.produtos.items() if p["codigo"] == codigo), None)
+        if pid is None:
+            return False
+        return self.definir_saldo_sem_aviso(codigo, self.saldo_total(pid) + quantidade)
+
+    def aviso_de_estoque_repetido(self, codigo: str, copias: int) -> bool:
+        """Para a demonstração: um aviso de estoque (sem mudar nada) entregue N vezes."""
+        pid = next((i for i, p in self.produtos.items() if p["codigo"] == codigo), None)
+        if pid is None:
+            return False
+        total = float(self.saldo_total(pid))
+        self.emitir(
+            "stock.updated",
+            {"produto": {"id": pid}, "saldoFisicoTotal": total, "saldoVirtualTotal": total},
+            copias=copias,
+        )
+        return True
 
     def novo_id(self) -> int:
         return next(self._ids)

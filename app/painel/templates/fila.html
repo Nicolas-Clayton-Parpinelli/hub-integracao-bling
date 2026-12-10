@@ -24,8 +24,8 @@
       <td>{{ t.id }}</td><td class="mono">{{ t.tipo }}</td>
       <td>{% if t.pedido_id %}<a href="/painel/pedidos/{{ t.pedido_id }}">pedido {{ t.pedido_id }}</a>{% else %}<span class="mono">{{ t.chave }}</span>{% endif %}</td>
       <td class="n">{{ t.tentativas }}</td><td class="erro">{{ t.ultimo_erro }}</td>
-      <td><form method="post" action="/painel/fila/{{ t.id }}/reprocessar" class="inline">
-        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="botao">Reprocessar</button></form></td>
+      <td>{% if pode_agir %}<form method="post" action="/painel/fila/{{ t.id }}/reprocessar" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="botao">Reprocessar</button></form>{% endif %}</td>
     </tr>
     {% else %}
     <tr><td colspan="6" class="suave">Vazia.</td></tr>
