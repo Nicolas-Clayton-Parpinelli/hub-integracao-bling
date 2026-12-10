@@ -335,3 +335,30 @@ def test_uma_falha_em_poucas_chamadas_e_atencao_nao_problema(session):
         s.commit()
         (linha,) = dados.endpoints(s, AGORA)
     assert (linha["taxa_falha"], linha["nivel"]) == (50.0, "atencao")
+
+
+def test_cor_da_falha_vem_com_o_motivo_e_virgula(session):
+    with Session(get_engine()) as s:
+        _metrica(s, "POST /pedidos/vendas", 200, 2)
+        _metrica(s, "POST /pedidos/vendas", 429, 1, faixa="ate_50ms")
+        s.commit()
+        (linha,) = dados.endpoints(s, AGORA)
+    assert (linha["nivel"], linha["taxa_falha_texto"]) == ("atencao", "0,0%")
+    assert "429" in linha["motivo"]
+    with Session(get_engine()) as s:  # agora, para cair na janela da página
+        agora = datetime.now(UTC).replace(second=0, microsecond=0)
+        s.add(
+            MetricaMinuto(
+                minuto=agora,
+                origem="bling",
+                endpoint="POST /pedidos/vendas",
+                status=429,
+                qtd=1,
+                soma_ms=3,
+                max_ms=3,
+                **{c: (1 if c == "ate_50ms" else 0) for c in dados.COLUNAS_FAIXA},
+            )
+        )
+        s.commit()
+    texto = logado().get("/painel").text
+    assert "0,0% · 429" in texto and 'title="1 resposta(s) 429' in texto

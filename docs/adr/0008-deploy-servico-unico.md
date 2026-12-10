@@ -49,6 +49,11 @@ O deploy precisa custar zero. Na conta do Nicolas, conferido em 10/12/2026:
   reconciliação também param.
 - **Ruim:** os dados da demonstração somem quando o serviço dorme. Quem compra na loja e volta uma
   hora depois não acha o pedido. O aviso no topo do painel explica.
+- **Ruim:** durante um deploy, o Render deixa a instância velha e a nova no ar por alguns
+  segundos. As duas dividem o banco, mas cada uma tem o seu Bling falso na memória. A nova zera o
+  banco e grava um login novo. A velha leva 401 do próprio simulador e falha ao renovar, e o
+  painel mostra um "sem resposta" e um 4xx em `/produtos` e em `/oauth/token`. Isso some quando a
+  velha desliga e só acontece em deploy (visto em 10/12/2026).
 - **Ruim:** não é a topologia de produção. Um processo só divide memória, conexões e falhas. O
   compose mostra a separação certa.
 - **Ruim:** o Supabase pausa depois de 7 dias sem visita. Despausar é manual, no painel do Supabase.

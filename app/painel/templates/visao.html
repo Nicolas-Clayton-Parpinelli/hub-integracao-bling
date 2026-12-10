@@ -92,13 +92,14 @@
       <td>{{ e.origem }}</td><td class="mono">{{ e.endpoint }}</td><td class="n">{{ e.total }}</td>
       <td class="n">{{ e.erro_4xx }}</td><td class="n">{{ e.limite_429 }}</td><td class="n">{{ e.erro_5xx }}</td>
       <td class="n">{{ e.sem_resposta }}</td>
-      <td class="n"><span class="selo {{ e.nivel }}">{{ e.taxa_falha }}%</span></td>
+      <td class="n"><span class="selo {{ e.nivel }}" title="{{ e.motivo }}">{{ e.taxa_falha_texto }}{% if e.limite_429 and e.nivel == "atencao" and not (e.erro_5xx + e.sem_resposta) %} · 429{% endif %}</span></td>
       <td class="n">{{ e.media_ms }} ms</td><td class="n">{{ e.p95 }}</td><td class="n">{{ e.max_ms }} ms</td>
     </tr>
     {% endfor %}
   </table></div>
-  <p class="motivo">"api" é o que chega ao hub; o ERP e a loja são as chamadas que o hub faz. O p95 é a faixa de tempo
-    onde caem 95% das chamadas. As métricas são gravadas a cada 10 s.</p>
+  <p class="motivo">"api" é o que chega ao hub; o ERP e a loja são as chamadas que o hub faz. "Falha" conta só 5xx e
+    sem resposta. Laranja: houve 429 (limite, a fila tenta de novo) ou poucas falhas; vermelho: 3 ou mais falhas e
+    mais de 5%. O p95 é a faixa de tempo onde caem 95% das chamadas. As métricas são gravadas a cada 10 s.</p>
   {% else %}
   <p class="suave">Nenhuma chamada registrada na última hora.</p>
   {% endif %}

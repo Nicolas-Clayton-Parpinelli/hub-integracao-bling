@@ -88,6 +88,7 @@ def saude() -> JSONResponse:
 PAGINA_INICIAL = (Path(__file__).parent / "pagina_inicial.html").read_text(encoding="utf-8")
 
 
-@app.get("/", include_in_schema=False)
+# HEAD também: o Render e monitores testam o endereço com HEAD.
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def pagina_inicial() -> HTMLResponse:
     return HTMLResponse(PAGINA_INICIAL)
