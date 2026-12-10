@@ -325,3 +325,13 @@ def test_saude_nao_mostra_cliente_e_da_503_com_problema(session):
     r = navegador().get("/saude")
     assert r.status_code == 503  # sem conexão com o Bling: problema
     assert "Ana" not in r.text and r.json()["erp"]["conectado"] is False
+
+
+def test_uma_falha_em_poucas_chamadas_e_atencao_nao_problema(session):
+    """Visto no PC: a loja reiniciou no rebuild, 1 falha em 2 chamadas virou 50% e 'Problema'."""
+    with Session(get_engine()) as s:
+        _metrica(s, "GET /api/produtos", 200, 1, origem="loja")
+        _metrica(s, "GET /api/produtos", 0, 1, origem="loja", faixa="acima")
+        s.commit()
+        (linha,) = dados.endpoints(s, AGORA)
+    assert (linha["taxa_falha"], linha["nivel"]) == (50.0, "atencao")

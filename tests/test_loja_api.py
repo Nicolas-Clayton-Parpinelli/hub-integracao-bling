@@ -88,3 +88,14 @@ def test_hub_le_um_produto_com_as_vendas_ainda_nao_entregues(loja):
     assert produto["pendentes_hub"] == 2
     assert {p["sku"]: p["pendentes_hub"] for p in cliente.listar_produtos()}["TESTE-CAM-P"] == 2
     assert cliente.obter_produto("NAO-EXISTE") is None
+
+
+def test_metricas_da_loja_nao_viram_uma_linha_por_sku(loja, monkeypatch):
+    from app import metricas
+
+    novo = metricas.Coletor()
+    monkeypatch.setattr(metricas, "COLETOR", novo)
+    _, cliente, _ = loja
+    cliente.obter_produto("TESTE-CAM-P")
+    cliente.obter_produto("TESTE-CANECA")
+    assert {chave[2] for chave in novo._somas} == {"GET /api/produtos/{sku}"}

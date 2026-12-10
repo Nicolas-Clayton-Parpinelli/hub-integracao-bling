@@ -39,7 +39,8 @@ idempotência, reconciliação), feito em HTML no servidor, sem React e com cust
 5. **Níveis que não gritam à toa.**
    - Na fila, "esperando nova tentativa" (backoff, caos) é normal. Problema é tarefa vencida há
      mais de 2 minutos sem ninguém pegar, o que indica worker parado.
-   - Em endpoint, mais de 5% de falha (5xx ou sem resposta) na última hora é problema. 429 sozinho
+   - Em endpoint, problema exige 3 ou mais falhas (5xx ou sem resposta) e mais de 5% na última
+     hora: 1 falha em 2 chamadas (a loja reiniciando) é só atenção. 429 sozinho
      é só atenção.
    - O risco do login do Bling não é o access token, que se renova sozinho a cada ~6 h. É o
      refresh token: ele vale 30 dias, segundo a documentação do Bling, e só se renova quando o hub

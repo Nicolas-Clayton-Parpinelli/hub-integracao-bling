@@ -29,12 +29,16 @@ class LojaClient:
         self._segredo = s.loja_webhook_secret
         self._http = httpx2.Client(base_url=s.loja_api_url, transport=transport, timeout=15)
 
-    def _requisitar(self, metodo: str, rota: str, dados: dict | None = None):
+    def _requisitar(
+        self, metodo: str, rota: str, dados: dict | None = None, rotulo: str | None = None
+    ):
+        """rotulo: nome da rota nas métricas ('/api/produtos/{sku}'), para não virar uma linha
+        por produto no painel."""
         corpo = json.dumps(dados).encode() if dados is not None else b""
         cab = assinar(self._segredo, corpo, contexto=f"hub->loja {metodo} {rota}", prefixo="X-Hub")
         if dados is not None:
             cab["Content-Type"] = "application/json"
-        with Cronometro("loja", f"{metodo} {normalizar_caminho(rota)}") as c:
+        with Cronometro("loja", f"{metodo} {rotulo or normalizar_caminho(rota)}") as c:
             try:
                 resp = self._http.request(metodo, rota, content=corpo, headers=cab)
             except httpx2.TransportError as exc:
@@ -57,7 +61,7 @@ class LojaClient:
 
     def obter_produto(self, sku: str) -> dict | None:
         try:
-            return self._requisitar("GET", f"/api/produtos/{sku}")
+            return self._requisitar("GET", f"/api/produtos/{sku}", rotulo="/api/produtos/{sku}")
         except ProdutoNaoExisteNaLoja:
             return None
 
@@ -69,7 +73,7 @@ class LojaClient:
             dados["disponivel_erp"] = disponivel_erp
         if preco is not None:
             dados["preco"] = str(preco)
-        return self._requisitar("PUT", f"/api/produtos/{sku}", dados)
+        return self._requisitar("PUT", f"/api/produtos/{sku}", dados, rotulo="/api/produtos/{sku}")
 
 
 def criar_loja_client() -> LojaClient:
