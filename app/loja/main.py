@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -64,6 +65,13 @@ def catalogo(request: Request, session: SessionDep, erro: str = ""):
 @app.post("/checkout")
 async def checkout(request: Request, session: SessionDep):
     form = await request.form()
+    # O resto bloqueia (banco e chamada ao hub): fora do laço de eventos. No deploy de serviço
+    # único, o hub está no mesmo processo; bloquear o laço aqui travava a loja esperando um hub
+    # que não conseguia responder (ADR 0008).
+    return await run_in_threadpool(_fechar_compra, request, form, session)
+
+
+def _fechar_compra(request: Request, form, session: Session):
     quantidades = {}
     for chave, valor in form.items():
         if chave.startswith("qtd_"):

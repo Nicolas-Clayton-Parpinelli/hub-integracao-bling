@@ -160,3 +160,45 @@ def test_servico_sobe_e_desce_com_o_worker(session, monkeypatch):
         assert c.get("/loja/health").json()["servico"] == "loja"
         assert "worker" in {t.name for t in threading.enumerate()}
     assert "worker" not in {t.name for t in threading.enumerate()}
+
+
+def test_compra_no_servico_unico_chega_ao_hub_sem_travar(catalogo, monkeypatch):
+    """Visto no Render: o checkout era async e chamava o hub bloqueando o laço de eventos. Com
+    loja e hub no mesmo processo, a loja esperava um hub que não conseguia responder."""
+    import socket
+    import time
+
+    import httpx2
+    import uvicorn
+
+    from app.loja.models import LojaPedido
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        porta = sock.getsockname()[1]
+    monkeypatch.setattr(
+        get_settings(), "hub_webhook_url", f"http://127.0.0.1:{porta}/webhooks/loja/pedidos"
+    )
+    servidor = uvicorn.Server(
+        uvicorn.Config(
+            tudo_em_um.app, host="127.0.0.1", port=porta, lifespan="off", log_level="warning"
+        )
+    )
+    fio = threading.Thread(target=servidor.run, daemon=True)
+    fio.start()
+    try:
+        for _ in range(50):
+            if servidor.started:
+                break
+            time.sleep(0.1)
+        r = httpx2.post(
+            f"http://127.0.0.1:{porta}/loja/checkout",
+            data={"qtd_TESTE-CANECA": "1", "nome": "Ana"},
+            timeout=8,
+        )
+        assert r.status_code == 303
+        with Session(get_engine()) as s:
+            assert s.scalars(select(LojaPedido)).one().envio_hub == "enviado"
+    finally:
+        servidor.should_exit = True
+        fio.join(timeout=10)
