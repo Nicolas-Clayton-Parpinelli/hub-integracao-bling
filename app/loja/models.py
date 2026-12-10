@@ -37,6 +37,9 @@ class LojaPedido(Base):
     codigo: Mapped[str] = mapped_column(
         String(32), unique=True, default=lambda: secrets.token_urlsafe(12)
     )
+    # Cancelamento: quando o cliente cancelou e se o hub já confirmou o aviso.
+    cancelado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelamento_hub: Mapped[str] = mapped_column(String(20), default="", server_default="")
     # Quando o hub confirmou. Um cálculo de estoque feito antes disto não conhecia esta venda.
     confirmado_hub_em: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

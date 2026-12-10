@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -65,6 +65,45 @@ def _resumo(p: Pedido) -> dict:
         "ultimo_erro": p.ultimo_erro,
         "criado_em": p.criado_em.isoformat(),
     }
+
+
+class CancelamentoLoja(BaseModel):
+    id_externo: str = Field(min_length=1, max_length=60)
+
+
+def _cancelar_da_loja(corpo: bytes, timestamp: str, assinatura_: str) -> JSONResponse:
+    segredo = get_settings().loja_webhook_secret
+    if not segredo:
+        raise HTTPException(503, "LOJA_WEBHOOK_SECRET não configurado no hub")
+    # Contexto próprio: uma assinatura de pedido novo não vale como cancelamento.
+    if not assinatura.verificar(
+        segredo, corpo, timestamp, assinatura_, contexto="loja->hub cancelamento"
+    ):
+        raise HTTPException(401, "Assinatura inválida ou vencida")
+    try:
+        dados = CancelamentoLoja.model_validate_json(corpo)
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors(include_url=False, include_input=False)) from exc
+    with Session(get_engine()) as session:
+        try:
+            pedido, novo = servico.cancelar_pedido_da_loja(session, dados.id_externo)
+        except servico.PedidoNaoEncontrado as exc:
+            raise HTTPException(404, "Pedido não encontrado no hub") from exc
+        session.commit()
+        return JSONResponse(
+            {"pedido_id": pedido.id, "status": "cancelado", "duplicado": not novo},
+            status_code=202 if novo else 200,
+        )
+
+
+@router.post("/webhooks/loja/pedidos/cancelamentos")
+async def receber_cancelamento_da_loja(
+    request: Request,
+    x_loja_timestamp: Annotated[str, Header()] = "",
+    x_loja_assinatura: Annotated[str, Header()] = "",
+):
+    corpo = await request.body()
+    return await run_in_threadpool(_cancelar_da_loja, corpo, x_loja_timestamp, x_loja_assinatura)
 
 
 # Nome, e-mail e documento do cliente: só com o token de administrador.

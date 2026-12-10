@@ -18,6 +18,7 @@ PUBLICAS = {
     ("GET", "/health"),
     ("GET", "/saude"),
     ("POST", "/webhooks/loja/pedidos"),  # assinado com HMAC
+    ("POST", "/webhooks/loja/pedidos/cancelamentos"),  # assinado com HMAC (contexto próprio)
     ("POST", "/webhooks/{provider}"),  # assinado com HMAC
     ("GET", "/bling/login"),  # exige a sessão do painel (redireciona)
     ("GET", "/bling/callback"),  # exige o state amarrado ao cookie de quem começou

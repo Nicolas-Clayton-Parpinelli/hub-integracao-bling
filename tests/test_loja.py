@@ -2,6 +2,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from app.loja import api as loja_api
 from app.loja import main as loja_main
 from app.loja import servico
 from app.loja.models import LojaPedido, LojaProduto
@@ -30,6 +31,12 @@ def loja(session, monkeypatch):
         servico,
         "enviar_ao_hub",
         lambda s, p, transport=None: original(s, p, transport=httpx2.MockTransport(hub)),
+    )
+    aviso = servico.avisar_cancelamento
+    monkeypatch.setattr(
+        servico,
+        "avisar_cancelamento",
+        lambda s, p, transport=None: aviso(s, p, transport=httpx2.MockTransport(hub)),
     )
     with TestClient(loja_main.app, follow_redirects=False) as c:  # "with" roda o semear_catalogo
         yield c, hub, session
@@ -117,3 +124,65 @@ def test_sem_segredo_a_loja_nao_envia(loja, monkeypatch):
     c.post("/checkout", data={"qtd_TESTE-CANECA": "1", "nome": "Ana"})
     assert hub.recebidos == []
     assert session.query(LojaPedido).one().envio_hub == "falha_envio"
+
+
+# --- cancelamento (etapa 10) ------------------------------------------------------------
+
+
+def _comprar(c, session):
+    resp = c.post("/checkout", data={"qtd_TESTE-CANECA": "2", "nome": "Ana"})
+    return resp, session.query(LojaPedido).one()
+
+
+def test_cancelar_devolve_estoque_e_avisa_o_hub_assinado(loja):
+    c, hub, session = loja
+    antes = _estoque(session, "TESTE-CANECA")
+    _, pedido = _comprar(c, session)
+    c.post(f"/pedidos/{pedido.codigo}/cancelar")
+    assert _estoque(session, "TESTE-CANECA") == antes
+    aviso = hub.recebidos[-1]
+    assert aviso.url.path.endswith("/cancelamentos")
+    cab = aviso.headers
+    ts, assinatura = cab["x-loja-timestamp"], cab["x-loja-assinatura"]
+    assert verificar(SEGREDO, aviso.content, ts, assinatura, contexto="loja->hub cancelamento")
+    assert not verificar(SEGREDO, aviso.content, ts, assinatura)  # não vale como pedido novo
+    session.expire_all()
+    assert session.query(LojaPedido).one().cancelamento_hub == "enviado"
+
+
+def test_cancelar_duas_vezes_nao_devolve_duas_vezes(loja):
+    c, hub, session = loja
+    antes = _estoque(session, "TESTE-CANECA")
+    _, pedido = _comprar(c, session)
+    c.post(f"/pedidos/{pedido.codigo}/cancelar")
+    c.post(f"/pedidos/{pedido.codigo}/cancelar")
+    assert _estoque(session, "TESTE-CANECA") == antes
+    assert sum(r.url.path.endswith("/cancelamentos") for r in hub.recebidos) == 1
+
+
+def test_cancelamento_com_hub_fora_do_ar_pode_ser_reenviado(loja):
+    c, hub, session = loja
+    _, pedido = _comprar(c, session)
+    hub.status = None
+    c.post(f"/pedidos/{pedido.codigo}/cancelar")
+    session.expire_all()
+    assert session.query(LojaPedido).one().cancelamento_hub == "falha"
+    hub.status = 200
+    c.post(f"/pedidos/{pedido.codigo}/cancelar")  # o mesmo botão avisa de novo
+    session.expire_all()
+    assert session.query(LojaPedido).one().cancelamento_hub == "enviado"
+
+
+def test_pedido_cancelado_nao_vai_mais_ao_hub(loja):
+    c, hub, session = loja
+    hub.status = None
+    _, pedido = _comprar(c, session)  # o envio falhou
+    hub.status = 404  # o hub nunca recebeu este pedido
+    c.post(f"/pedidos/{pedido.codigo}/cancelar")
+    session.expire_all()
+    assert session.query(LojaPedido).one().cancelamento_hub == "enviado"  # nada a cancelar lá
+    hub.status = 202
+    enviados = len(hub.recebidos)
+    c.post(f"/pedidos/{pedido.codigo}/reenviar")
+    assert len(hub.recebidos) == enviados  # reenviar não manda pedido cancelado
+    assert loja_api._pendentes_hub(session, "TESTE-CANECA") == 0  # não desconta da vitrine

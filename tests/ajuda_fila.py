@@ -21,6 +21,9 @@ class ErpFalso:
     lançadas, em ordem, nas próximas chamadas a criar_pedido_venda."""
 
     def __init__(self):
+        self.contatos_existentes = {}  # documento -> id de contato que já estava no ERP
+        self.mudancas_de_situacao = []
+        self.itens_enviados: dict = {}
         self.catalogo = {"TESTE-CANECA": 501, "TESTE-CAM-P": 502}
         self.falhas: list[Exception] = []
         self.buscas, self.contatos = [], []
@@ -52,6 +55,19 @@ class ErpFalso:
         self.contatos.append(cliente)
         return 900 + len(self.contatos)
 
+    def buscar_contato_por_documento(self, documento):
+        for i, c in enumerate(self.contatos):
+            if c.documento == documento:
+                return 901 + i
+        return self.contatos_existentes.get(documento)
+
+    def mudar_situacao_pedido(self, pedido_id, situacao_id):
+        with self._trava:
+            if self.falhas:
+                raise self.falhas.pop(0)
+        self.situacoes[pedido_id] = situacao_id
+        self.mudancas_de_situacao.append((pedido_id, situacao_id))
+
     def obter_produto(self, produto_id):
         for codigo, pid in self.catalogo.items():
             if pid == produto_id:
@@ -74,6 +90,7 @@ class ErpFalso:
                 raise self.falhas.pop(0)
             self.criacoes += 1
             self.pedidos[numero_loja] = 7000 + self.criacoes
+            self.itens_enviados[numero_loja] = (contato_id, list(itens))  # o que foi cobrado
             return self.pedidos[numero_loja]
 
 

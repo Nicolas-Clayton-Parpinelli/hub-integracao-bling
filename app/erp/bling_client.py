@@ -203,6 +203,17 @@ class BlingClient(ErpClient):
                 return None
             raise
 
+    def buscar_contato_por_documento(self, documento: str) -> int | None:
+        dados = self._get("/contatos", params=[("numeroDocumento", documento), ("limite", "100")])
+        # Mesma cautela do pedido: confere o campo, caso a API ignore o filtro.
+        for c in dados.get("data", []):
+            if "".join(ch for ch in str(c.get("numeroDocumento", "")) if ch.isdigit()) == documento:
+                return int(c["id"])
+        return None
+
+    def mudar_situacao_pedido(self, pedido_id: int, situacao_id: int) -> None:
+        self._requisitar("PATCH", f"/pedidos/vendas/{pedido_id}/situacoes/{situacao_id}")
+
     def buscar_pedido_por_numero_loja(self, numero_loja: str) -> int | None:
         dados = self._get(
             "/pedidos/vendas", params=[("numerosLojas[]", numero_loja), ("limite", "100")]

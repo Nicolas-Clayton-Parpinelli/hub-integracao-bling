@@ -3,8 +3,19 @@
 {% block conteudo %}
 <h1>Pedido {{ pedido.numero }}</h1>
 <p class="sub">Obrigado, {{ pedido.cliente_nome }}!</p>
-{% if pedido.envio_hub == "enviado" %}
-  <div class="alerta ok">Pedido entregue ao hub (pedido nº {{ pedido.hub_pedido_id }} no hub).</div>
+{% if pedido.cancelado_em %}
+  {% if pedido.cancelamento_hub == "falha" %}
+  <div class="alerta erro">Pedido cancelado aqui, mas o hub não confirmou o cancelamento.
+    <form method="post" action="{{ request.scope.root_path }}/pedidos/{{ pedido.codigo }}/cancelar" style="margin:0">
+      <button type="submit">Avisar o hub de novo</button></form></div>
+  {% else %}
+  <div class="alerta ok">Pedido cancelado. Os itens voltaram ao estoque{% if pedido.cancelamento_hub == "enviado" %}
+    e o hub vai cancelar o pedido no ERP{% endif %}.</div>
+  {% endif %}
+{% elif pedido.envio_hub == "enviado" %}
+  <div class="alerta ok">Pedido entregue ao hub (pedido nº {{ pedido.hub_pedido_id }} no hub).
+    <form method="post" action="{{ request.scope.root_path }}/pedidos/{{ pedido.codigo }}/cancelar" style="margin:8px 0 0">
+      <button type="submit">Cancelar pedido</button></form></div>
 {% else %}
   <div class="alerta erro">O hub não confirmou o recebimento. O pedido está guardado e pode ser reenviado.
     <form method="post" action="{{ request.scope.root_path }}/pedidos/{{ pedido.codigo }}/reenviar" style="margin:0">

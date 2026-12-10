@@ -72,7 +72,11 @@ def _pendentes_hub(s: Session, sku: str):
     return s.scalar(
         select(func.coalesce(func.sum(LojaPedidoItem.quantidade), 0))
         .join(LojaPedido, LojaPedido.id == LojaPedidoItem.pedido_id)
-        .where(LojaPedidoItem.sku == sku, LojaPedido.envio_hub != "enviado")
+        .where(
+            LojaPedidoItem.sku == sku,
+            LojaPedido.envio_hub != "enviado",
+            LojaPedido.cancelado_em.is_(None),  # cancelado não chega mais ao hub nem reserva
+        )
     )
 
 

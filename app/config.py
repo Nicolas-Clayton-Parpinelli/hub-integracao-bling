@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # True se o ERP já desconta pedidos em aberto do saldo (aí o hub não desconta de novo).
     # Na conta de teste do Bling, um pedido em aberto não mexeu no saldo: por isso False.
     erp_reserva_pedidos_em_aberto: bool = False
+    # Situação "Cancelado" do pedido de venda no ERP. 12 no Bling falso; confira na sua conta
+    # do Bling com o gravador (scripts/gravar_respostas.py lista as situações) antes de usar.
+    erp_situacao_cancelado: int = 12
 
     # Tempo máximo de cada chamada ao ERP. Passou disso, a fila trata como falha temporária.
     erp_timeout_s: float = 20.0

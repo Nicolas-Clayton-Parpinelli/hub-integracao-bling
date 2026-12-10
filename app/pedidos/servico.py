@@ -7,11 +7,12 @@ enviar_ao_erp é o worker da fila, que cuida das novas tentativas.
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.erp import bling_oauth
 from app.erp.base import (
     Cliente,
@@ -25,12 +26,13 @@ from app.erp.base import (
 )
 from app.estoque.chaves import TAREFA_RECALCULAR_ESTOQUE, chave_estoque_sku
 from app.fila import fila
-from app.models import ClienteErp, Pedido, PedidoEvento, ProdutoErp
+from app.models import ClienteErp, Pedido, PedidoEvento, ProdutoErp, Tarefa
 from app.pedidos.schemas import PedidoLoja
 
 ORIGEM_LOJA = "loja"
 FUSO_DA_LOJA = ZoneInfo("America/Sao_Paulo")
 TAREFA_ENVIAR_PEDIDO = "enviar_pedido"
+TAREFA_CANCELAR_NO_ERP = "cancelar_pedido_no_erp"
 
 
 class SkuNaoEncontrado(ErpError):
@@ -95,26 +97,36 @@ def _produto_no_erp(session: Session, erp: ErpClient, sku: str) -> int:
 
 
 def _contato_no_erp(session: Session, erp: ErpClient, pedido: Pedido) -> int:
+    """Contato do cliente no ERP, nesta ordem: cache local, busca no ERP pelo CPF (cliente que
+    já existe lá, de outro canal) e, só então, criação. Sem a busca, um CPF já cadastrado
+    voltava como erro de validação e o pedido pago ia para a fila de mortos (juiz 3)."""
     provider = bling_oauth.provider()
     chave = pedido.cliente_documento or pedido.cliente_email.lower() or f"pedido:{pedido.id}"
     cache = session.get(ClienteErp, (provider, chave))
     if cache:
         return cache.erp_contato_id
-    contato_id = erp.criar_contato(
-        Cliente(pedido.cliente_nome, pedido.cliente_email, pedido.cliente_documento)
-    )
-    # Se outro worker gravou o mesmo cliente primeiro, vale o dele (o contato extra criado
-    # agora fica sem uso no ERP; acontece só na corrida e não afeta pedidos).
-    session.execute(
-        insert(ClienteErp)
-        .values(provider=provider, chave=chave, erp_contato_id=contato_id)
-        .on_conflict_do_nothing()
-    )
-    return session.scalar(
-        select(ClienteErp.erp_contato_id).where(
-            ClienteErp.provider == provider, ClienteErp.chave == chave
+    contato_id = None
+    if pedido.cliente_documento:
+        contato_id = erp.buscar_contato_por_documento(pedido.cliente_documento)
+    if contato_id is None:
+        contato_id = erp.criar_contato(
+            Cliente(pedido.cliente_nome, pedido.cliente_email, pedido.cliente_documento)
         )
-    )
+    # Grava o vínculo numa transação própria, já: se esta tentativa falhar depois (ao criar o
+    # pedido), a próxima reaproveita o contato em vez de criar outro (juiz 8). Se outro worker
+    # gravou primeiro, vale o dele.
+    with Session(session.get_bind()) as propria:
+        propria.execute(
+            insert(ClienteErp)
+            .values(provider=provider, chave=chave, erp_contato_id=contato_id)
+            .on_conflict_do_nothing()
+        )
+        propria.commit()
+        return propria.scalar(
+            select(ClienteErp.erp_contato_id).where(
+                ClienteErp.provider == provider, ClienteErp.chave == chave
+            )
+        )
 
 
 def classificar_erro(exc: Exception) -> str:
@@ -146,6 +158,9 @@ def enviar_ao_erp(session: Session, pedido: Pedido, erp: ErpClient, tentativa: i
     tentativa anterior criou o pedido e só a resposta se perdeu (timeout), não duplica."""
     if pedido.status == "enviado" and pedido.erp_pedido_id:
         return pedido.erp_pedido_id
+    if pedido.status == "cancelado":
+        registrar_evento(session, pedido, "envio_cancelado", "Cancelado na loja antes de ir ao ERP")
+        return None
     registrar_evento(session, pedido, "enviando", f"tentativa {tentativa}")
 
     existente = erp.buscar_pedido_por_numero_loja(pedido.id_externo)
@@ -183,7 +198,83 @@ def _data_do_pedido(pedido: Pedido) -> str:
 
 
 def _marcar_enviado(session: Session, pedido: Pedido, erp_id: int, detalhe: str) -> None:
-    pedido.status = "enviado"
+    # Relê com trava: o cancelamento pode ter chegado enquanto o pedido era criado no ERP.
+    # Nesse caso ele continua "cancelado" (a tarefa de cancelamento cancela lá também).
+    session.refresh(pedido, with_for_update={"key_share": True})
     pedido.erp_pedido_id = erp_id
+    if pedido.status == "cancelado":
+        registrar_evento(
+            session,
+            pedido,
+            "criado_depois_do_cancelamento",
+            f"Pedido {erp_id} criado no ERP depois do cancelamento: será cancelado lá também",
+        )
+        return
+    pedido.status = "enviado"
     pedido.ultimo_erro = None
     registrar_evento(session, pedido, "enviado", detalhe)
+
+
+class PedidoNaoEncontrado(Exception):
+    pass
+
+
+def cancelar_pedido_da_loja(session: Session, id_externo: str) -> tuple[Pedido, bool]:
+    """A loja cancelou. A reserva sai na hora (pedido "cancelado" não reserva) e a tarefa
+    cancela no ERP. Devolve (pedido, novo); repetir o aviso não faz nada de novo."""
+    pedido = session.scalars(
+        select(Pedido)
+        .where(Pedido.origem == ORIGEM_LOJA, Pedido.id_externo == id_externo)
+        .with_for_update(key_share=True)  # NO KEY UPDATE: não espera o FK do envio
+    ).first()
+    if pedido is None:
+        raise PedidoNaoEncontrado(id_externo)
+    if pedido.status == "cancelado":
+        return pedido, False
+    anterior = pedido.status
+    pedido.status = "cancelado"
+    registrar_evento(session, pedido, "cancelado_na_loja", f"Estava '{anterior}'")
+    # Envio que ainda nem começou: não vai mais. O que estiver executando termina e o
+    # cancelamento no ERP espera por ele (ver cancelar_no_erp).
+    session.execute(
+        update(Tarefa)
+        .where(
+            Tarefa.pedido_id == pedido.id,
+            Tarefa.tipo == TAREFA_ENVIAR_PEDIDO,
+            Tarefa.status.in_(("pendente", "morta")),
+        )
+        .values(status="concluida", ultimo_erro="pedido cancelado na loja")
+    )
+    fila.enfileirar(session, TAREFA_CANCELAR_NO_ERP, pedido.id)
+    for sku in {i["sku"] for i in pedido.itens}:
+        fila.enfileirar(session, TAREFA_RECALCULAR_ESTOQUE, chave=chave_estoque_sku(sku))
+    return pedido, True
+
+
+class EnvioEmAndamento(ErpUnavailable):
+    """O envio ao ERP ainda está rodando: cancelar depois que ele terminar (tenta de novo)."""
+
+
+def cancelar_no_erp(session: Session, pedido: Pedido, erp: ErpClient) -> str:
+    enviando = session.scalar(
+        select(func.count())
+        .select_from(Tarefa)
+        .where(
+            Tarefa.pedido_id == pedido.id,
+            Tarefa.tipo == TAREFA_ENVIAR_PEDIDO,
+            Tarefa.status == "executando",
+        )
+    )
+    if enviando:
+        raise EnvioEmAndamento("o pedido ainda está sendo enviado ao ERP")
+    # O id pode não estar gravado (resposta perdida): procura pelo número da loja.
+    erp_id = pedido.erp_pedido_id or erp.buscar_pedido_por_numero_loja(pedido.id_externo)
+    if erp_id is None:
+        detalhe = "Nunca chegou ao ERP: nada a cancelar lá"
+    else:
+        situacao = get_settings().erp_situacao_cancelado
+        erp.mudar_situacao_pedido(erp_id, situacao)
+        pedido.erp_pedido_id, pedido.erp_situacao_id = erp_id, situacao
+        detalhe = f"Pedido {erp_id} cancelado no ERP (situação {situacao})"
+    registrar_evento(session, pedido, "cancelado_no_erp", detalhe)
+    return detalhe

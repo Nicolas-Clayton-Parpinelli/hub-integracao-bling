@@ -332,9 +332,12 @@ def depositos(est: Autorizado):
 
 
 @api.get("/contatos")
-def contatos(est: Autorizado, pagina: int = 1, limite: int = 100):
+def contatos(est: Autorizado, pagina: int = 1, limite: int = 100, numeroDocumento: str = ""):  # noqa: N803
     with est.trava:
-        return {"data": _pagina(list(est.contatos.values()), pagina, limite)}
+        todos = list(est.contatos.values())
+        if numeroDocumento:
+            todos = [c for c in todos if c.get("numeroDocumento") == numeroDocumento]
+        return {"data": _pagina(todos, pagina, limite)}
 
 
 class ContatoIn(BaseModel):
