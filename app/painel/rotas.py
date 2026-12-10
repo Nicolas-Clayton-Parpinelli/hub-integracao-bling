@@ -76,6 +76,7 @@ def _pagina(request: Request, nome: str, sessao_atual: str | None, **contexto):
     contexto.update(
         csrf=sessao.csrf_de(sessao_atual) if sessao_atual else "",
         modo=get_settings().erp_backend,
+        demo=get_settings().demo_recomecar_ao_subir and get_settings().erp_backend == "mock",
         aviso=request.query_params.get("aviso", ""),
     )
     return templates.TemplateResponse(request, nome, contexto)
@@ -254,7 +255,12 @@ def caos(perfil: str, _: ComCsrf):
     if perfil not in CAOS:
         raise HTTPException(404, "Perfil de caos desconhecido")
     try:
-        resp = httpx2.post(f"{s.mock_bling_url_interna}/_caos", json=CAOS[perfil], timeout=5)
+        resp = httpx2.post(
+            f"{s.mock_bling_url_interna}/_caos",
+            json=CAOS[perfil],
+            headers={"X-Admin-Token": s.mock_bling_admin_token},
+            timeout=5,
+        )
         resp.raise_for_status()
     except httpx2.HTTPError:
         return _voltar("/painel", "O Bling falso não respondeu")

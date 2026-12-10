@@ -67,8 +67,8 @@ def test_buffer_tem_teto(coletor_limpo, monkeypatch):
 
 
 def test_api_rotula_pelo_modelo_da_rota_e_ignora_painel_e_health(session, coletor_limpo):
-    client.get("/pedidos/12345")
-    client.get("/pedidos/999")
+    client.get("/pedidos/12345", headers={"X-Admin-Token": "admin-teste"})
+    client.get("/pedidos/999", headers={"X-Admin-Token": "admin-teste"})
     client.get("/health")
     client.get("/painel")
     coletor_limpo.descarregar()

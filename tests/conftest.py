@@ -11,6 +11,7 @@ os.environ["BLING_OAUTH_URL"] = "https://www.bling.com.br/Api/v3/oauth"
 os.environ["BLING_API_URL"] = "https://api.bling.com.br/Api/v3"
 os.environ["ERP_BACKEND"] = "real"  # os testes do modo mock trocam isto pontualmente
 os.environ["LOJA_WEBHOOK_SECRET"] = "segredo-webhook-teste"
+os.environ["ADMIN_TOKEN"] = "admin-teste"
 
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402

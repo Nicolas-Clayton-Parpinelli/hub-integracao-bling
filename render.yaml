@@ -1,0 +1,57 @@
+# Deploy de demonstração no Render (ADR 0008): um único web service grátis com o hub, o
+# worker (thread), a loja (/loja) e o Bling falso (/bling-falso).
+# Os segredos são gerados pelo próprio Render (generateValue) e nunca passam pelo repositório.
+# DATABASE_URL fica de fora: cole a "Session pooler" do Supabase no painel do Render.
+services:
+  - type: web
+    name: hub-integracao-bling
+    runtime: python
+    plan: free
+    region: virginia
+    autoDeploy: false
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && python -m app.tudo_em_um
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: PORT
+        value: "10000"
+      - key: AMBIENTE
+        value: producao
+      - key: ERP_BACKEND
+        value: mock
+      - key: DEMO_RECOMECAR_AO_SUBIR
+        value: "true"
+      - key: PAINEL_COOKIE_SEGURO
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: TOKEN_ENCRYPTION_KEY
+        generateValue: true
+      - key: LOJA_WEBHOOK_SECRET
+        generateValue: true
+      - key: MOCK_BLING_CLIENT_SECRET
+        generateValue: true
+      - key: MOCK_BLING_ADMIN_TOKEN
+        generateValue: true
+      # Tudo no mesmo processo: o hub fala com a loja e com o Bling falso pelo loopback.
+      - key: LOJA_API_URL
+        value: http://127.0.0.1:10000/loja
+      - key: HUB_WEBHOOK_URL
+        value: http://127.0.0.1:10000/webhooks/loja/pedidos
+      - key: MOCK_BLING_URL_INTERNA
+        value: http://127.0.0.1:10000/bling-falso
+      - key: MOCK_BLING_WEBHOOK_URL
+        value: http://127.0.0.1:10000/webhooks/bling-falso
+      # Endereços públicos (troque se o Render der outro nome ao serviço).
+      - key: MOCK_BLING_URL_PUBLICA
+        value: https://hub-integracao-bling.onrender.com/bling-falso
+      - key: MOCK_BLING_REDIRECT_URI
+        value: https://hub-integracao-bling.onrender.com/bling/callback
+      - key: DB_POOL_SIZE
+        value: "4"
+      - key: DB_MAX_OVERFLOW
+        value: "2"

@@ -58,7 +58,7 @@
 </head>
 <body>
 <header><div class="topo">
-  <a class="logo" href="/">Loja Exemplo</a>
+  <a class="logo" href="{{ request.scope.root_path }}/">Loja Exemplo</a>
   <span class="aviso">Loja de demonstração — nenhum pagamento é cobrado</span>
 </div></header>
 <main>{% block conteudo %}{% endblock %}</main>

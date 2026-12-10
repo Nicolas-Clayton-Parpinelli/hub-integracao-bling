@@ -19,6 +19,8 @@ contem() {  # baixa a página inteira antes de procurar (um "curl | grep -q" que
 HUB=http://localhost:8000
 BLING=http://localhost:8001
 LOJA=http://localhost:8002
+ADMIN_TOKEN=$(grep -E '^ADMIN_TOKEN=' .env | cut -d= -f2-)
+ADM="X-Admin-Token: $ADMIN_TOKEN"  # /pedidos mostra dados do cliente: só com o token
 
 autorizar=$(curl -sf -o /dev/null -w '%{redirect_url}' "$HUB/bling/login")
 echo "1. /bling/login redirecionou para: ${autorizar%%\?*}"
@@ -42,7 +44,7 @@ echo "5. Loja fechou a compra e o hub confirmou: $destino"
 esperar_enviado() {  # espera o worker: até 60 s
   local id_externo=$1
   for _ in $(seq 1 60); do
-    if curl -sf "$HUB/pedidos" | python3 -c "
+    if curl -sf -H "$ADM" "$HUB/pedidos" | python3 -c "
 import json, sys
 p = next(p for p in json.load(sys.stdin) if p['id_externo'] == sys.argv[1])
 sys.exit(0 if p['status'] == 'enviado' else 1)" "$id_externo"; then
@@ -50,7 +52,7 @@ sys.exit(0 if p['status'] == 'enviado' else 1)" "$id_externo"; then
     fi
     sleep 1
   done
-  echo "Pedido $id_externo não foi enviado em 60 s"; curl -s "$HUB/pedidos"; return 1
+  echo "Pedido $id_externo não foi enviado em 60 s"; curl -s -H "$ADM" "$HUB/pedidos"; return 1
 }
 
 esperar_enviado LOJA-000001
@@ -74,8 +76,8 @@ esperar_fila_vazia
 curl -sf -X POST "$BLING/_caos" -H "Content-Type: application/json" -d '{"proximas": [500, 429]}' >/dev/null
 curl -sf -o /dev/null -X POST "$LOJA/checkout" --data-urlencode "qtd_TESTE-CAM-P=1" --data-urlencode "nome=Cliente CI"
 esperar_enviado LOJA-000002
-pid=$(curl -sf "$HUB/pedidos" | python3 -c "import json,sys; print(next(p['id'] for p in json.load(sys.stdin) if p['id_externo']=='LOJA-000002'))")
-curl -sf "$HUB/pedidos/$pid" | python3 -c "
+pid=$(curl -sf -H "$ADM" "$HUB/pedidos" | python3 -c "import json,sys; print(next(p['id'] for p in json.load(sys.stdin) if p['id_externo']=='LOJA-000002'))")
+curl -sf -H "$ADM" "$HUB/pedidos/$pid" | python3 -c "
 import json, sys
 tipos = [e['tipo'] for e in json.load(sys.stdin)['eventos']]
 falhas = [t for t in tipos if t.startswith('falha_')]
@@ -122,7 +124,6 @@ contem "$LOJA/" "22 em estoque"
 contem "$LOJA/" "11 em estoque"
 
 # --- 10. reconciliação ------------------------------------------------------------------
-ADMIN_TOKEN=$(grep -E '^ADMIN_TOKEN=' .env | cut -d= -f2-)
 admin() { curl -sf -H "X-Admin-Token: $ADMIN_TOKEN" -H "Content-Type: application/json" "$@"; }
 
 esperar_fila_vazia

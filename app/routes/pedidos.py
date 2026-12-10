@@ -14,6 +14,7 @@ from app.db import get_engine, get_session
 from app.models import Pedido
 from app.pedidos import assinatura, servico
 from app.pedidos.schemas import PedidoLoja
+from app.routes.fila import Admin
 
 router = APIRouter(tags=["pedidos"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -66,14 +67,15 @@ def _resumo(p: Pedido) -> dict:
     }
 
 
+# Nome, e-mail e documento do cliente: só com o token de administrador.
 @router.get("/pedidos")
-def listar_pedidos(session: SessionDep, limite: int = 50):
+def listar_pedidos(session: SessionDep, _: Admin, limite: int = 50):
     pedidos = session.scalars(select(Pedido).order_by(Pedido.id.desc()).limit(min(limite, 200)))
     return [_resumo(p) for p in pedidos]
 
 
 @router.get("/pedidos/{pedido_id}")
-def obter_pedido(pedido_id: int, session: SessionDep):
+def obter_pedido(pedido_id: int, session: SessionDep, _: Admin):
     p = session.get(Pedido, pedido_id)
     if p is None:
         raise HTTPException(404, "Pedido não encontrado")

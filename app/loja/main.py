@@ -24,11 +24,18 @@ def brl(valor) -> str:
 
 
 templates.env.filters["brl"] = brl
+
+
+def _base(request: Request) -> str:
+    """Prefixo onde a loja está montada: '' no compose, '/loja' no deploy de serviço único."""
+    return request.scope.get("root_path", "")
+
+
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
 @asynccontextmanager
-async def ciclo_de_vida(_app):
+async def ciclo_de_vida(_app=None):
     with Session(get_engine()) as session:
         servico.semear_catalogo(session)
     yield
@@ -84,7 +91,7 @@ async def checkout(request: Request, session: SessionDep):
             status_code=422,
         )
     servico.enviar_ao_hub(session, pedido)
-    return RedirectResponse(f"/pedidos/{pedido.id}", status_code=303)
+    return RedirectResponse(f"{_base(request)}/pedidos/{pedido.id}", status_code=303)
 
 
 @app.get("/pedidos/{pedido_id}", response_class=HTMLResponse)
@@ -98,10 +105,10 @@ def ver_pedido(request: Request, pedido_id: int, session: SessionDep):
 
 
 @app.post("/pedidos/{pedido_id}/reenviar")
-def reenviar(pedido_id: int, session: SessionDep):
+def reenviar(request: Request, pedido_id: int, session: SessionDep):
     pedido = session.get(LojaPedido, pedido_id)
     if pedido is None:
         raise HTTPException(404, "Pedido não encontrado")
     if pedido.envio_hub != "enviado":
         servico.enviar_ao_hub(session, pedido)
-    return RedirectResponse(f"/pedidos/{pedido.id}", status_code=303)
+    return RedirectResponse(f"{_base(request)}/pedidos/{pedido.id}", status_code=303)

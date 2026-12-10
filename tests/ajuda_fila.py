@@ -114,7 +114,8 @@ def vencer_esperas():
 
 
 def eventos(pedido_id):
-    return [e["tipo"] for e in client.get(f"/pedidos/{pedido_id}").json()["eventos"]]
+    resp = client.get(f"/pedidos/{pedido_id}", headers={"X-Admin-Token": "admin-teste"})
+    return [e["tipo"] for e in resp.json()["eventos"]]
 
 
 class LojaFalsa:

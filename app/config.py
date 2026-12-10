@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -58,16 +59,59 @@ class Settings(BaseSettings):
     fila_lease_s: int = 120  # tempo que um worker "segura" a tarefa antes do reaper devolver
     fila_intervalo_s: float = 1.0  # o worker procura trabalho a cada X segundos quando ociosa
 
-    # Token para as rotas administrativas (reprocessar a fila de mortos).
     # Hora (no fuso do Brasil) a partir da qual roda a reconciliação do dia; -1 desliga.
     reconciliacao_hora: int = 3
-    # Cookie do painel só por HTTPS. Desligado no localhost; ligar no deploy (etapa 9).
+    # Cookie do painel só por HTTPS. Desligado no localhost; ligado no deploy.
     painel_cookie_seguro: bool = False
+    # Token das rotas administrativas e do login do painel.
     admin_token: str = ""
+    # Protege os botões do Bling falso (/_caos, /_reset, /_estoque_sem_aviso) quando publicado.
+    # Vazio no compose: lá eles ficam abertos para os testes.
+    mock_bling_admin_token: str = ""
+
+    # Deploy de demonstração com o Bling falso: zera os dados e reconecta a cada subida
+    # (o simulador vive na memória). Nunca liga sozinho; nunca vale com o Bling real.
+    demo_recomecar_ao_subir: bool = False
+
+    # "producao" liga as conferências de segurança na subida (ver problemas_de_producao).
+    ambiente: str = "local"
+    # Conexões por processo. No deploy de serviço único, API e worker dividem o mesmo pool,
+    # e o pooler do Supabase grátis tem poucas conexões.
+    db_pool_size: int = 5
+    db_max_overflow: int = 2
 
     # Chave Fernet que criptografa os tokens no banco. Gere com:
     # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     token_encryption_key: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def _driver_psycopg(cls, valor: str) -> str:
+        """O Supabase e o Render entregam 'postgresql://...'; o SQLAlchemy precisa do driver."""
+        for prefixo in ("postgresql://", "postgres://"):
+            if valor.startswith(prefixo):
+                return "postgresql+psycopg://" + valor[len(prefixo) :]
+        return valor
+
+    def problemas_de_producao(self) -> list[str]:
+        """O que impede subir na internet. Vazio = pode subir."""
+        problemas = []
+        if len(self.admin_token) < 32:
+            problemas.append("ADMIN_TOKEN precisa ter pelo menos 32 caracteres")
+        if not self.token_encryption_key:
+            problemas.append("TOKEN_ENCRYPTION_KEY não configurada")
+        if len(self.loja_webhook_secret) < 32:
+            problemas.append("LOJA_WEBHOOK_SECRET precisa ter pelo menos 32 caracteres")
+        if not self.painel_cookie_seguro:
+            problemas.append("PAINEL_COOKIE_SEGURO precisa ser true (cookie só por HTTPS)")
+        if "localhost" in self.database_url or "@db:" in self.database_url:
+            problemas.append("DATABASE_URL aponta para um banco local")
+        if self.erp_backend == "mock":
+            if self.mock_bling_client_secret == "segredo-local":
+                problemas.append("MOCK_BLING_CLIENT_SECRET está com o valor padrão do repositório")
+            if len(self.mock_bling_admin_token) < 32:
+                problemas.append("MOCK_BLING_ADMIN_TOKEN precisa ter pelo menos 32 caracteres")
+        return problemas
 
     def situacoes_sem_reserva(self) -> set[int]:
         return {int(x) for x in self.estoque_situacoes_sem_reserva.split(",") if x.strip()}
