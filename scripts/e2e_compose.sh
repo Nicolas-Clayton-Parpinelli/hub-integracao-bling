@@ -4,7 +4,9 @@
 # 5-6: compra na loja; o worker da fila cria o pedido no Bling falso;
 # 7:   com o modo caos ligado (500 e 429), a fila tenta de novo e se recupera sozinha;
 # 8:   o Bling falso entrega cada aviso 50 vezes: o hub guarda 1 e descarta 49;
-# 9:   estoque: o Bling não baixa pedido em aberto, e mesmo assim a loja não "devolve" as vendas.
+# 9:   estoque: o Bling não baixa pedido em aberto, e mesmo assim a loja não "devolve" as vendas;
+# 10:  reconciliação: loja mexida por fora volta sozinha; estoque que subiu no Bling sem aviso
+#      espera aprovação, uma compra no meio não fura a trava, e a aprovação aplica.
 set -euo pipefail
 
 contem() {  # baixa a página inteira antes de procurar (um "curl | grep -q" quebra com pipefail)
@@ -117,3 +119,44 @@ assert e['TESTE-CAM-P']['saldo_erp'] == '12.000' and e['TESTE-CAM-P']['disponive
 print('9. Estoque: Bling com 25 e 12, pedidos em aberto reservados -> loja com 22 e 11')"
 contem "$LOJA/" "22 em estoque"
 contem "$LOJA/" "11 em estoque"
+
+# --- 10. reconciliação ------------------------------------------------------------------
+ADMIN_TOKEN=$(grep -E '^ADMIN_TOKEN=' .env | cut -d= -f2-)
+admin() { curl -sf -H "X-Admin-Token: $ADMIN_TOKEN" -H "Content-Type: application/json" "$@"; }
+
+esperar_fila_vazia
+# Por fora: alguém põe 40 canecas direto no banco da loja; e o Bling ganha 8 camisetas sem aviso.
+docker compose exec -T db psql -q -U hub -d hub \
+  -c "UPDATE loja_produtos SET estoque = 40 WHERE sku = 'TESTE-CANECA'" >/dev/null
+curl -sf -X POST "$BLING/_estoque_sem_aviso" -H "Content-Type: application/json" \
+  -d '{"codigo": "TESTE-CAM-P", "saldo": 20}' >/dev/null
+
+rodada=$(admin -X POST "$HUB/reconciliacao" -d '{"nome": "CI"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+for _ in $(seq 1 60); do
+  [ "$(curl -sf "$HUB/reconciliacao/$rodada" | python3 -c "import json,sys; print(json.load(sys.stdin)['situacao'])")" = "concluida" ] && break
+  sleep 1
+done
+pendente=$(curl -sf "$HUB/reconciliacao/$rodada" | python3 -c "
+import json, sys
+r = json.load(sys.stdin)
+assert r['situacao'] == 'concluida', r
+d = {(x['sku'], x['campo']): x for x in r['divergencias']}
+caneca, camiseta = d[('TESTE-CANECA', 'estoque')], d[('TESTE-CAM-P', 'estoque')]
+assert caneca['acao'] == 'corrigido' and caneca['origem_provavel'] == 'loja_alterada_por_fora', caneca
+assert camiseta['acao'] == 'pendente' and camiseta['origem_provavel'] == 'erp_mudou_sem_aviso', camiseta
+assert set(d) == {('TESTE-CANECA', 'estoque'), ('TESTE-CAM-P', 'estoque')}, d
+print(camiseta['id'])")
+contem "$LOJA/" "22 em estoque"
+contem "$LOJA/" "11 em estoque"
+echo "10a. Reconciliação: caneca 40 -> 22 sozinha; camiseta (Bling 20) espera aprovação, loja segue 11"
+
+curl -sf -o /dev/null -X POST "$LOJA/checkout" --data-urlencode "qtd_TESTE-CAM-P=1" --data-urlencode "nome=Cliente CI"
+esperar_enviado LOJA-000004
+esperar_fila_vazia
+contem "$LOJA/" "10 em estoque"  # sem a trava, o recálculo da compra subiria para 20 - 2 = 18
+echo "10b. Compra durante a pendência: a loja desceu para 10 e não subiu sem aprovação"
+
+admin -X POST "$HUB/reconciliacao/divergencias/$pendente/aprovar" -d '{"nome": "CI"}' >/dev/null
+esperar_fila_vazia
+contem "$LOJA/" "18 em estoque"
+echo "10c. Aprovado por CI: a loja foi para 20 - 2 pedidos em aberto = 18"

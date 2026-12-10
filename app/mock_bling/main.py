@@ -497,6 +497,20 @@ def reativar_webhooks(request: Request):
     return {"desativados": []}
 
 
+class SaldoSilenciosoIn(BaseModel):
+    codigo: str
+    saldo: Decimal = Field(ge=0)
+
+
+@app.post("/_estoque_sem_aviso")
+def estoque_sem_aviso(est: EstadoDep, dados: SaldoSilenciosoIn):
+    """Muda o saldo sem mandar webhook: a reconciliação diária é que tem de perceber."""
+    with est.trava:
+        if not est.definir_saldo_sem_aviso(dados.codigo, dados.saldo):
+            return JSONResponse({"detail": f"produto {dados.codigo} não existe"}, 404)
+    return {"codigo": dados.codigo, "saldo": str(dados.saldo), "aviso": "nenhum"}
+
+
 @app.post("/_reset")
 def reset(request: Request):
     request.app.state.estado = Estado(pedido_baixa_estoque=PEDIDO_BAIXA_ESTOQUE)

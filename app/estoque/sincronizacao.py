@@ -21,7 +21,7 @@ from app.canal.loja import LojaClient, ProdutoNaoExisteNaLoja
 from app.config import get_settings
 from app.erp import bling_oauth
 from app.erp.base import ErpClient
-from app.models import EstoqueSincronizado, Pedido, ProdutoErp
+from app.models import Divergencia, EstoqueSincronizado, Pedido, ProdutoErp
 from app.pedidos.servico import ORIGEM_LOJA
 
 # Pedidos que ainda não chegaram ao ERP: com certeza ainda não foram descontados lá.
@@ -102,6 +102,31 @@ def _gravar(session: Session, sku: str, **campos) -> None:
     )
 
 
+def aguardando_aprovacao(session: Session, sku: str, campo: str) -> bool:
+    """A reconciliação achou uma diferença sem explicação e ela espera alguém decidir."""
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(Divergencia)
+            .where(
+                Divergencia.sku == sku, Divergencia.campo == campo, Divergencia.acao == "pendente"
+            )
+        )
+        > 0
+    )
+
+
+def _teto_sem_aprovacao(loja: LojaClient, sku: str, disponivel: int) -> int | None:
+    """Com aprovação pendente, o recálculo ainda pode baixar a loja, mas não subir.
+    Devolve o disponível permitido, ou None se não precisa limitar."""
+    atual = loja.obter_produto(sku)
+    if atual is None:
+        return None
+    # A loja grava disponível − pendentes; para não subir, o disponível não passa disto.
+    teto = int(atual["estoque"]) + int(atual.get("pendentes_hub", 0))
+    return teto if disponivel > teto else None
+
+
 def recalcular_estoque(session: Session, erp: ErpClient, loja: LojaClient, sku: str) -> str:
     erp_id = _id_no_erp(session, erp, sku)
     if erp_id is None:
@@ -112,14 +137,21 @@ def recalcular_estoque(session: Session, erp: ErpClient, loja: LojaClient, sku: 
     saldo = saldos[0].saldo_virtual if saldos else Decimal(0)
     reservas = reservas_do_sku(session, erp, sku)
     disponivel = max(0, int(saldo - reservas))
+    enviado, situacao, ressalva = disponivel, "sincronizado", ""
+    if aguardando_aprovacao(session, sku, "estoque"):
+        teto = _teto_sem_aprovacao(loja, sku, disponivel)
+        if teto is not None:
+            enviado, situacao = teto, "aguardando_aprovacao"
+            ressalva = f" (a conta dá {disponivel}, mas subir espera aprovação: mandado {teto})"
     try:
-        resposta = loja.atualizar_produto(sku, disponivel_erp=disponivel)
+        resposta = loja.atualizar_produto(sku, disponivel_erp=enviado)
     except ProdutoNaoExisteNaLoja:
         detalhe = "SKU existe no ERP, mas não na loja"
         _gravar(session, sku, situacao="sem_loja", detalhe=detalhe, erp_produto_id=erp_id)
         return detalhe
     detalhe = (
-        f"ERP {saldo} − reservas {reservas} = {disponivel}; loja ficou com {resposta['estoque']}"
+        f"ERP {saldo} − reservas {reservas} = {disponivel}{ressalva}; "
+        f"loja ficou com {resposta['estoque']}"
     )
     _gravar(
         session,
@@ -127,8 +159,8 @@ def recalcular_estoque(session: Session, erp: ErpClient, loja: LojaClient, sku: 
         erp_produto_id=erp_id,
         saldo_erp=saldo,
         reservas=reservas,
-        disponivel=disponivel,
-        situacao="sincronizado",
+        disponivel=enviado,
+        situacao=situacao,
         detalhe=detalhe,
     )
     return detalhe
@@ -140,6 +172,8 @@ def recalcular_preco(
     produto = erp.obter_produto(erp_produto_id)
     if produto is None or not produto.codigo:
         return f"Produto {erp_produto_id} não existe mais no ERP (ou não tem SKU)"
+    if aguardando_aprovacao(session, produto.codigo, "preco"):
+        return f"Preço de {produto.codigo} não mudou: há diferença de preço esperando aprovação"
     try:
         loja.atualizar_produto(produto.codigo, preco=produto.preco)
     except ProdutoNaoExisteNaLoja:

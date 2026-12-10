@@ -252,6 +252,18 @@ class Estado:
         p["estoque"] = {"saldoVirtualTotal": float(self.saldo_total(pid))}
         return p
 
+    def definir_saldo_sem_aviso(self, codigo: str, saldo: Decimal) -> bool:
+        """Mudança "por fora" para a demonstração da reconciliação: como um lançamento no
+        Bling real que não chega ao hub (no localhost, nenhum aviso chega). Não emite webhook."""
+        pid = next((i for i, p in self.produtos.items() if p["codigo"] == codigo), None)
+        if pid is None:
+            return False
+        deps = [d for (p, d) in self.saldos if p == pid] or [next(iter(self.depositos))]
+        for d in deps:
+            self.saldos[(pid, d)] = Decimal(0)
+        self.saldos[(pid, deps[0])] = saldo
+        return True
+
     def lancar_estoque(
         self, pid: int, dep: int, operacao: str, quantidade: Decimal, obs: str
     ) -> int:

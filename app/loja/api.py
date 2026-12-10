@@ -48,12 +48,37 @@ class AtualizacaoProduto(BaseModel):
     preco: Decimal | None = Field(None, ge=0)
 
 
+def _pendentes_hub(s: Session, sku: str):
+    """Vendas que a loja ainda não conseguiu entregar ao hub: o hub não sabe delas."""
+    return s.scalar(
+        select(func.coalesce(func.sum(LojaPedidoItem.quantidade), 0))
+        .join(LojaPedido, LojaPedido.id == LojaPedidoItem.pedido_id)
+        .where(LojaPedidoItem.sku == sku, LojaPedido.envio_hub != "enviado")
+    )
+
+
+def _como_dict(s: Session, p: LojaProduto) -> dict:
+    # pendentes_hub deixa o hub comparar igual com igual: estoque = disponível do hub − pendentes.
+    return {
+        "sku": p.sku,
+        "nome": p.nome,
+        "preco": str(p.preco),
+        "estoque": p.estoque,
+        "pendentes_hub": int(_pendentes_hub(s, p.sku)),
+    }
+
+
 def _listar() -> list[dict]:
     with Session(get_engine()) as s:
-        return [
-            {"sku": p.sku, "nome": p.nome, "preco": str(p.preco), "estoque": p.estoque}
-            for p in s.scalars(select(LojaProduto).order_by(LojaProduto.sku))
-        ]
+        return [_como_dict(s, p) for p in s.scalars(select(LojaProduto).order_by(LojaProduto.sku))]
+
+
+def _obter(sku: str) -> dict:
+    with Session(get_engine()) as s:
+        produto = s.scalars(select(LojaProduto).where(LojaProduto.sku == sku)).first()
+        if produto is None:
+            raise HTTPException(404, f"SKU {sku} não existe na loja")
+        return _como_dict(s, produto)
 
 
 def _atualizar(sku: str, dados: AtualizacaoProduto) -> dict:
@@ -65,13 +90,8 @@ def _atualizar(sku: str, dados: AtualizacaoProduto) -> dict:
             raise HTTPException(404, f"SKU {sku} não existe na loja")
         nao_confirmados = 0
         if dados.disponivel_erp is not None:
-            # Vendas que a loja ainda não conseguiu entregar ao hub: o hub não sabe delas.
             # Com o produto travado, nenhuma compra nova entra no meio desta conta.
-            nao_confirmados = s.scalar(
-                select(func.coalesce(func.sum(LojaPedidoItem.quantidade), 0))
-                .join(LojaPedido, LojaPedido.id == LojaPedidoItem.pedido_id)
-                .where(LojaPedidoItem.sku == sku, LojaPedido.envio_hub != "enviado")
-            )
+            nao_confirmados = _pendentes_hub(s, sku)
             produto.estoque = max(0, dados.disponivel_erp - nao_confirmados)
         if dados.preco is not None:
             produto.preco = dados.preco
@@ -87,6 +107,11 @@ def _atualizar(sku: str, dados: AtualizacaoProduto) -> dict:
 @router.get("/produtos")
 async def listar_produtos(_: Hub):
     return await run_in_threadpool(_listar)
+
+
+@router.get("/produtos/{sku}")
+async def obter_produto(sku: str, _: Hub):
+    return await run_in_threadpool(_obter, sku)
 
 
 @router.put("/produtos/{sku}")

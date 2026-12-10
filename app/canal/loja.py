@@ -45,8 +45,18 @@ class LojaClient:
             raise CanalError(f"Loja recusou ({resp.status_code}): {resp.text[:200]}")
         return resp.json()
 
+    def listar_produtos(self) -> list[dict]:
+        """Cada item: sku, nome, preco, estoque e pendentes_hub (vendas ainda não entregues)."""
+        return self._requisitar("GET", "/api/produtos")
+
     def listar_skus(self) -> list[str]:
-        return [p["sku"] for p in self._requisitar("GET", "/api/produtos")]
+        return [p["sku"] for p in self.listar_produtos()]
+
+    def obter_produto(self, sku: str) -> dict | None:
+        try:
+            return self._requisitar("GET", f"/api/produtos/{sku}")
+        except ProdutoNaoExisteNaLoja:
+            return None
 
     def atualizar_produto(
         self, sku: str, disponivel_erp: int | None = None, preco: Decimal | None = None

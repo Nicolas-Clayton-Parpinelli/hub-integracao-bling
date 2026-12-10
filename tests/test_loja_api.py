@@ -78,3 +78,13 @@ def test_sem_assinatura_ou_assinatura_de_outra_rota_e_recusada(loja):
     }
     assert c.put("/api/produtos/TESTE-CANECA", content=corpo, headers=cab).status_code == 401
     assert _estoque(session, "TESTE-CANECA") == 25
+
+
+def test_hub_le_um_produto_com_as_vendas_ainda_nao_entregues(loja):
+    _, cliente, session = loja
+    _pedido_da_loja(session, "TESTE-CAM-P", 2, envio_hub="pendente")
+    _pedido_da_loja(session, "TESTE-CAM-P", 5, envio_hub="enviado")
+    produto = cliente.obter_produto("TESTE-CAM-P")
+    assert produto["pendentes_hub"] == 2
+    assert {p["sku"]: p["pendentes_hub"] for p in cliente.listar_produtos()}["TESTE-CAM-P"] == 2
+    assert cliente.obter_produto("NAO-EXISTE") is None

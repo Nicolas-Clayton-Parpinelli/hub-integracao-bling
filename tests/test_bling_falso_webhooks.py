@@ -2,6 +2,7 @@
 tentativa e desativação depois de muitas falhas."""
 
 import json
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -121,3 +122,12 @@ def test_caos_valida_repeticoes(valor):
 
     c = TestClient(mock.app)
     assert c.post("/_caos", json={"duplicar_webhooks": valor}).status_code == 422
+
+
+def test_estoque_sem_aviso_muda_o_saldo_e_nao_emite_nada():
+    est = Estado(semente=1)
+    pid = next(i for i, p in est.produtos.items() if p["codigo"] == "TESTE-CAM-P")
+    assert est.definir_saldo_sem_aviso("TESTE-CAM-P", Decimal(20))
+    assert est.saldo_total(pid) == 20
+    assert len(est.saida) == 0
+    assert not est.definir_saldo_sem_aviso("NAO-EXISTE", Decimal(1))

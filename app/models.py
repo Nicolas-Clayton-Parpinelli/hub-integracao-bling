@@ -1,8 +1,9 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -205,3 +206,51 @@ class EstoqueSincronizado(Base):
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class ReconciliacaoExecucao(Base):
+    """Uma rodada de reconciliação: a agendada (uma por dia, no fuso do Brasil) ou uma manual."""
+
+    __tablename__ = "reconciliacao_execucoes"
+    __table_args__ = (
+        # Reinício do worker ou dois workers não criam duas rodadas agendadas no mesmo dia.
+        Index(
+            "uq_reconciliacao_agendada_por_dia",
+            "data",
+            unique=True,
+            postgresql_where=text("origem = 'agendada'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    origem: Mapped[str] = mapped_column(String(20))  # agendada | manual
+    data: Mapped[date] = mapped_column(Date)
+    pedida_por: Mapped[str] = mapped_column(String(120), default="")
+    skus: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Divergencia(Base):
+    """O que uma rodada encontrou de diferente entre a loja e o ERP, e o que foi feito.
+
+    acao: corrigido (automático, só para baixar), pendente (espera aprovação), aprovado,
+    rejeitado, resolvido (sumiu sozinha antes da decisão), em_andamento (havia recálculo na
+    fila, nada foi decidido) ou informativo (cadastro só de um lado)."""
+
+    __tablename__ = "divergencias"
+    __table_args__ = (UniqueConstraint("execucao_id", "sku", "campo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    execucao_id: Mapped[int] = mapped_column(
+        ForeignKey("reconciliacao_execucoes.id", ondelete="CASCADE"), index=True
+    )
+    sku: Mapped[str] = mapped_column(String(60), index=True)
+    campo: Mapped[str] = mapped_column(String(20))  # estoque | preco | cadastro
+    valor_loja: Mapped[str] = mapped_column(String(40), default="")
+    valor_esperado: Mapped[str] = mapped_column(String(40), default="")
+    origem_provavel: Mapped[str] = mapped_column(String(40), default="")
+    acao: Mapped[str] = mapped_column(String(20))
+    detalhe: Mapped[str] = mapped_column(Text, default="")
+    decidido_por: Mapped[str] = mapped_column(String(120), default="")
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

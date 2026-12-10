@@ -26,7 +26,8 @@ def session():
             text(
                 "TRUNCATE erp_tokens, oauth_states, webhook_eventos, estoque_sincronizado,"
                 " tarefas, pedidos, pedido_eventos, produtos_erp, clientes_erp,"
-                " loja_produtos, loja_pedidos, loja_pedido_itens RESTART IDENTITY"
+                " loja_produtos, loja_pedidos, loja_pedido_itens, reconciliacao_execucoes,"
+                " divergencias RESTART IDENTITY"
             )
         )
         s.commit()
