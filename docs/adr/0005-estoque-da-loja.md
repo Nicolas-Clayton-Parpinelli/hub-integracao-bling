@@ -46,10 +46,12 @@ Gerenciador de transições). Cada conta configura do seu jeito.
 
 - **Bom:** a loja não vende o que já foi vendido e ainda não saiu do saldo do ERP. O teste de aceite
   usa os números da conta real (12 − 3 = 9 e 25 − 6 = 19) num ERP falso.
-- **Pendente de confirmação no Bling real:** que a conta de teste lança o estoque ao passar para
-  Atendido (9). Conferência: ressincronizar (9 e 19), marcar `LOJA-000001` como Atendido no Bling e
-  ressincronizar de novo. Tem que continuar 9 e 19 (saldo 11/23, reservas 2/4). Se der 10 e 21, a
-  conta não lança estoque no Atendido e `ESTOQUE_SITUACOES_SEM_RESERVA` precisa mudar.
+- **Conferido no Bling real (05/12/2026): a conta de teste NÃO lança estoque no Atendido.** O pedido
+  `LOJA-000001` foi para Atendido (9) e o saldo continuou 12/25. No Bling, "Lançar estoque" é uma ação
+  manual do pedido, ou uma ação configurada no Gerenciador de transições. Com o padrão `9,12` e a conta
+  sem essa transição, o hub liberaria a reserva sem baixa no ERP e a loja venderia a mais (10 e 21).
+  Por isso o padrão só vale se a transição Em aberto → Atendido tiver "Lançar estoque". Sem isso, usar
+  `ESTOQUE_SITUACOES_SEM_RESERVA=12`, aceitando vender de menos depois de cada lançamento manual.
 - **Ruim:** cada recálculo relê a situação dos pedidos ainda em aberto daquele SKU. Com muitos pedidos
   em aberto, são mais chamadas (limitadas a 3 req/s). Aceitável no volume do projeto.
 - **Ruim:** se a conta usar uma situação personalizada que já baixa estoque e ela não estiver em
