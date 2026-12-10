@@ -11,6 +11,7 @@ import time
 
 from sqlalchemy.orm import Session
 
+from app import metricas
 from app.canal.loja import CanalError, criar_loja_client
 from app.config import get_settings
 from app.db import get_engine
@@ -166,6 +167,17 @@ def processar_uma() -> bool:
     return True
 
 
+def tarefas_do_minuto() -> None:
+    """Rotinas leves do worker, uma vez por minuto."""
+    agendar_reconciliacao()
+    with Session(get_engine()) as s:
+        refeitas = processamento.varrer_agrupados(s)
+        metricas.apagar_antigas(s)
+        s.commit()
+    if refeitas:
+        log.info("%s aviso(s) agrupado(s) sem tarefa viva: releitura enfileirada de novo", refeitas)
+
+
 def agendar_reconciliacao() -> None:
     """Cria a rodada do dia se já passou da hora (barato: uma inserção que quase sempre colide)."""
     with Session(get_engine()) as s:
@@ -179,13 +191,14 @@ def rodar(parar: threading.Event) -> None:
     intervalo = get_settings().fila_intervalo_s
     log.info("worker iniciado (intervalo %.1fs)", intervalo)
     proxima_conferencia = 0.0
+    descarga = metricas.descarregar_em_segundo_plano(parar)
     while not parar.is_set():
         if time.monotonic() >= proxima_conferencia:
             proxima_conferencia = time.monotonic() + 60
             try:
-                agendar_reconciliacao()
+                tarefas_do_minuto()
             except Exception:
-                log.exception("falha ao agendar a reconciliação; tento de novo em 1 minuto")
+                log.exception("falha nas rotinas do minuto; tento de novo em 1 minuto")
         try:
             trabalhou = processar_uma()
         except Exception:
@@ -193,6 +206,7 @@ def rodar(parar: threading.Event) -> None:
             trabalhou = False
         if not trabalhou:
             parar.wait(intervalo)
+    descarga.join(timeout=5)  # grava as últimas métricas antes de sair
     log.info("worker encerrado")
 
 

@@ -25,6 +25,7 @@ from app.erp.base import (
     Produto,
     SaldoEstoque,
 )
+from app.metricas import Cronometro, normalizar_caminho
 
 
 class LimitadorDeTaxa:
@@ -65,6 +66,7 @@ class BlingClient(ErpClient):
         """obter_token(forcar_refresh) devolve um access token válido."""
         self._obter_token = obter_token
         self._limitador = limitador or LIMITADOR_DO_PROCESSO
+        self._provider = get_settings().erp().provider
         self._http = httpx2.Client(
             base_url=get_settings().erp().api_url,
             transport=transport,
@@ -78,15 +80,18 @@ class BlingClient(ErpClient):
         for tentativa in (1, 2):
             self._limitador.aguardar()
             token = self._obter_token(tentativa == 2)
-            try:
-                resp = self._http.request(
-                    metodo,
-                    caminho,
-                    headers={"Authorization": f"Bearer {token}", "enable-jwt": "1"},
-                    **kwargs,
-                )
-            except httpx2.TransportError as exc:
-                raise ErpUnavailable(f"Falha de rede em {metodo} {caminho}") from exc
+            # O cronômetro mede só a chamada: a espera do limitador (acima) é do hub, não do ERP.
+            with Cronometro(self._provider, f"{metodo} {normalizar_caminho(caminho)}") as c:
+                try:
+                    resp = self._http.request(
+                        metodo,
+                        caminho,
+                        headers={"Authorization": f"Bearer {token}", "enable-jwt": "1"},
+                        **kwargs,
+                    )
+                except httpx2.TransportError as exc:
+                    raise ErpUnavailable(f"Falha de rede em {metodo} {caminho}") from exc
+                c.status = resp.status_code
 
             if resp.status_code == 401 and tentativa == 1:
                 continue  # token pode ter sido revogado: renova e tenta uma vez

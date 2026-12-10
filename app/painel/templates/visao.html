@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% set aba = "visao" %}
+{% block cabeca %}<meta http-equiv="refresh" content="15">{% endblock %}
+{% block titulo %}Visão geral{% endblock %}
+{% block conteudo %}
+<h1>Visão geral</h1>
+<p class="sub">Atualiza sozinha a cada 15 s · {{ v.agora | hora }} (Brasília) ·
+  ERP: <strong>{{ "Bling falso" if modo == "mock" else "Bling real" }}</strong></p>
+
+<div class="faixa {{ v.nivel }}">{{ NOMES_NIVEL[v.nivel] }}
+  {% for bloco in [v.erp, v.fila, v.avisos, v.reconciliacao] %}{% if bloco.motivo %}
+    <div class="motivo" style="color:inherit;font-weight:400">· {{ bloco.motivo }}</div>{% endif %}{% endfor %}
+  {% if v.endpoints_motivo %}<div class="motivo" style="color:inherit;font-weight:400">· {{ v.endpoints_motivo }}</div>{% endif %}
+</div>
+
+<div class="grade">
+  <div class="cartao">
+    <h2>Conexão com o Bling <span class="selo {{ v.erp.nivel }}">{{ NOMES_NIVEL[v.erp.nivel] }}</span></h2>
+    {% if v.erp.conectado %}
+      <div class="linha-num"><span>Login vence em</span><strong>{{ v.erp.login_dias_restantes }} dias</strong></div>
+      <div class="linha-num"><span>Última renovação</span><span>{{ v.erp.renovado_em | hora }}</span></div>
+      <div class="linha-num"><span>Token de acesso</span>
+        <span>{{ "vencido, renova no próximo uso" if v.erp.access_vencido else "até " ~ (v.erp.access_expira_em | hora("%H:%M")) }}</span></div>
+      <div class="linha-num"><span>Pedidos esperando login</span><strong>{{ v.erp.pedidos_aguardando_login }}</strong></div>
+      <p class="motivo">O login dura 30 dias e se renova sozinho enquanto o hub usa o Bling.</p>
+    {% else %}
+      <p class="erro">Não conectado.</p>
+      <p><a href="/bling/login">Conectar ao Bling</a></p>
+    {% endif %}
+  </div>
+
+  <div class="cartao">
+    <h2>Fila <span class="selo {{ v.fila.nivel }}">{{ NOMES_NIVEL[v.fila.nivel] }}</span></h2>
+    <div class="linha-num"><span>Prontas para rodar</span><strong>{{ v.fila.prontas }}</strong></div>
+    <div class="linha-num"><span>Atrasadas (+2 min)</span><strong class="{{ 'erro' if v.fila.atrasadas }}">{{ v.fila.atrasadas }}</strong></div>
+    <div class="linha-num"><span>Esperando nova tentativa</span><strong>{{ v.fila.esperando_nova_tentativa }}</strong></div>
+    <div class="linha-num"><span>Executando</span><strong>{{ v.fila.executando }}</strong></div>
+    <div class="linha-num"><span>Fila de mortos</span><strong class="{{ 'erro' if v.fila.mortas }}">{{ v.fila.mortas }}</strong></div>
+    <p class="motivo"><a href="/painel/fila">Ver a fila e reprocessar</a></p>
+  </div>
+
+  <div class="cartao">
+    <h2>Avisos do Bling <span class="selo {{ v.avisos.nivel }}">{{ NOMES_NIVEL[v.avisos.nivel] }}</span></h2>
+    <div class="linha-num"><span>Recebidos</span><strong>{{ v.avisos.recebidos }}</strong></div>
+    <div class="linha-num"><span>Únicos</span><strong>{{ v.avisos.unicos }}</strong></div>
+    <div class="linha-num"><span>Descartados por duplicidade</span><strong>{{ v.avisos.descartados_por_duplicidade }}</strong></div>
+    <p class="motivo"><a href="/painel/avisos">Ver os avisos</a></p>
+  </div>
+
+  <div class="cartao">
+    <h2>Reconciliação <span class="selo {{ v.reconciliacao.nivel }}">{{ NOMES_NIVEL[v.reconciliacao.nivel] }}</span></h2>
+    {% set u = v.reconciliacao.ultima %}
+    {% if u %}
+      <div class="linha-num"><span>Última rodada</span><span>{{ u.criada_em | hora }}</span></div>
+      <div class="linha-num"><span>Situação</span><span>{{ u.situacao | replace("_", " ") }}</span></div>
+      <div class="linha-num"><span>Corrigidas sozinhas</span><strong>{{ u.por_acao.get("corrigido", 0) }}</strong></div>
+    {% else %}
+      <p class="suave">Nenhuma rodada ainda.</p>
+    {% endif %}
+    <div class="linha-num"><span>Esperando decisão</span><strong class="{{ 'erro' if v.reconciliacao.pendentes }}">{{ v.reconciliacao.pendentes }}</strong></div>
+    <p class="motivo"><a href="/painel/reconciliacao">Ver e decidir</a></p>
+  </div>
+</div>
+
+<div class="cartao" style="margin-top:14px">
+  <h2>Chamadas ao {{ "Bling falso" if modo == "mock" else "Bling" }} por minuto (últimos 30 min)</h2>
+  {% set topo = [1] + (v.serie_erp | map(attribute="total") | list) %}
+  {% set topo = topo | max %}
+  <div class="grafico" role="img" aria-label="Chamadas ao ERP por minuto: ok, 429 e falhas">
+    {% for p in v.serie_erp %}
+      <div class="col" title="{{ p.minuto | hora('%H:%M') }}: {{ p.ok }} ok, {{ p.limite }} limite (429), {{ p.falha }} falha">
+        <span class="ok" style="height:{{ (p.ok * 100 / topo) | round(1) }}%"></span>
+        <span class="limite" style="height:{{ (p.limite * 100 / topo) | round(1) }}%"></span>
+        <span class="falha" style="height:{{ (p.falha * 100 / topo) | round(1) }}%"></span>
+      </div>
+    {% endfor %}
+  </div>
+  <div class="legenda"><span><i class="ok" style="background:#7fb69a"></i>ok</span>
+    <span><i style="background:var(--limite)"></i>limite (429)</span>
+    <span><i style="background:var(--problema)"></i>falha (5xx ou sem resposta)</span></div>
+</div>
+
+<div class="cartao">
+  <h2>Endpoints na última hora <span class="selo {{ v.endpoints_nivel }}">{{ NOMES_NIVEL[v.endpoints_nivel] }}</span></h2>
+  {% if v.endpoints %}
+  <div class="tabela"><table>
+    <tr><th>Origem</th><th>Endpoint</th><th class="n">Chamadas</th><th class="n">4xx</th><th class="n">429</th>
+        <th class="n">5xx</th><th class="n">Sem resposta</th><th class="n">Falha</th><th class="n">Média</th>
+        <th class="n">p95</th><th class="n">Máx.</th></tr>
+    {% for e in v.endpoints %}
+    <tr>
+      <td>{{ e.origem }}</td><td class="mono">{{ e.endpoint }}</td><td class="n">{{ e.total }}</td>
+      <td class="n">{{ e.erro_4xx }}</td><td class="n">{{ e.limite_429 }}</td><td class="n">{{ e.erro_5xx }}</td>
+      <td class="n">{{ e.sem_resposta }}</td>
+      <td class="n"><span class="selo {{ e.nivel }}">{{ e.taxa_falha }}%</span></td>
+      <td class="n">{{ e.media_ms }} ms</td><td class="n">{{ e.p95 }}</td><td class="n">{{ e.max_ms }} ms</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <p class="motivo">"api" é o que chega ao hub; o ERP e a loja são as chamadas que o hub faz. O p95 é a faixa de tempo
+    onde caem 95% das chamadas. As métricas são gravadas a cada 10 s.</p>
+  {% else %}
+  <p class="suave">Nenhuma chamada registrada na última hora.</p>
+  {% endif %}
+</div>
+
+{% if modo == "mock" %}
+<div class="cartao">
+  <h2>Teste de caos (só no Bling falso)</h2>
+  <p class="sub">Liga erros no Bling falso e acompanhe o gráfico e a fila se recuperarem.</p>
+  {% for perfil, rotulo in [("limite", "50% de 429"), ("fora", "60% de 500"), ("lento", "2,5 s de lentidão"),
+                            ("misto", "Misto"), ("normal", "Voltar ao normal")] %}
+    <form method="post" action="/painel/caos/{{ perfil }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="botao {{ 'secundario' if perfil == 'normal' else 'perigo' }}">{{ rotulo }}</button>
+    </form>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

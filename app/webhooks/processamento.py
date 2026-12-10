@@ -67,3 +67,53 @@ def atualizar_pedido(session: Session, erp: ErpClient, erp_pedido_id: int) -> st
         fila.enfileirar(session, TAREFA_RECALCULAR_ESTOQUE, chave=chave_estoque_sku(sku))
     concluir_avisos(session, avisos, "processado", detalhe)
     return detalhe
+
+
+def _tipo_da_chave(chave: str) -> str | None:
+    from app.estoque.chaves import TAREFA_RECALCULAR_PRECO
+    from app.webhooks.recebimento import TAREFA_ATUALIZAR_PEDIDO
+
+    prefixo = chave.split(":", 1)[0]
+    return {
+        "pedido": TAREFA_ATUALIZAR_PEDIDO,
+        "estoque": TAREFA_RECALCULAR_ESTOQUE,
+        "preco": TAREFA_RECALCULAR_PRECO,
+    }.get(prefixo)
+
+
+def varrer_agrupados(session: Session, idade_s: int = 120) -> int:
+    """Corrige a corrida do ADR 0004: o aviso foi agrupado a uma tarefa que o worker pegou antes
+    de o aviso ser gravado, e ninguém mais vai atendê-lo. O dado já está certo (a releitura viu o
+    estado atual), mas o aviso ficaria 'agrupado' para sempre. Sem tarefa viva para a chave,
+    enfileira de novo: a releitura é idempotente e marca o aviso como processado.
+
+    Tarefa morta conta como viva: reprocessá-la já atende o aviso."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import Tarefa
+
+    limite = datetime.now(UTC) - timedelta(seconds=idade_s)
+    viva = (
+        select(Tarefa.id)
+        .where(
+            Tarefa.chave == WebhookEvento.chave,
+            Tarefa.status.in_(("pendente", "executando", "morta")),
+        )
+        .exists()
+    )
+    chaves = session.scalars(
+        select(WebhookEvento.chave)
+        .where(
+            WebhookEvento.status == "agrupado",
+            WebhookEvento.chave.is_not(None),
+            WebhookEvento.recebido_em < limite,
+            ~viva,
+        )
+        .distinct()
+    ).all()
+    criadas = 0
+    for chave in chaves:
+        tipo = _tipo_da_chave(chave)
+        if tipo and fila.enfileirar(session, tipo, chave=chave):
+            criadas += 1
+    return criadas

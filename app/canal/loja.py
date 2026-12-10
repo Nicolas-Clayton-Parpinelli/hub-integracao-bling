@@ -7,6 +7,7 @@ from decimal import Decimal
 import httpx2
 
 from app.config import get_settings
+from app.metricas import Cronometro, normalizar_caminho
 from app.pedidos.assinatura import assinar
 
 
@@ -33,10 +34,12 @@ class LojaClient:
         cab = assinar(self._segredo, corpo, contexto=f"hub->loja {metodo} {rota}", prefixo="X-Hub")
         if dados is not None:
             cab["Content-Type"] = "application/json"
-        try:
-            resp = self._http.request(metodo, rota, content=corpo, headers=cab)
-        except httpx2.TransportError as exc:
-            raise CanalIndisponivel(f"Loja fora do ar ({metodo} {rota})") from exc
+        with Cronometro("loja", f"{metodo} {normalizar_caminho(rota)}") as c:
+            try:
+                resp = self._http.request(metodo, rota, content=corpo, headers=cab)
+            except httpx2.TransportError as exc:
+                raise CanalIndisponivel(f"Loja fora do ar ({metodo} {rota})") from exc
+            c.status = resp.status_code
         if resp.status_code == 404:
             raise ProdutoNaoExisteNaLoja(resp.json().get("detail", "não encontrado"))
         if resp.status_code >= 500:
