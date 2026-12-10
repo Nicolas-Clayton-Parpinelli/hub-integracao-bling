@@ -58,10 +58,10 @@ Pela documentação do Bling (`developer.bling.com.br/webhooks`):
 
 ## Pendências conhecidas
 
-- **Etapa 8 (painel):** um aviso pode ser marcado como `agrupado` com uma tarefa que já foi
-  reivindicada antes de o aviso ser gravado. O dado fica certo (a releitura vê o estado atual), mas
-  esse aviso não passa para `processado`. O painel vai precisar de uma varredura ou de ligar cada
-  aviso à sua tarefa.
+- ~~**Etapa 8 (painel):** aviso `agrupado` a uma tarefa já reivindicada antes de ser gravado~~
+  **Resolvido na etapa 8:** a cada minuto o worker procura avisos `agrupado` com mais de 2 minutos
+  cuja chave não tem tarefa viva (pendente, executando ou morta) e enfileira a releitura de novo.
+  Ela é idempotente e marca o aviso como `processado`.
 - **Etapa 9 (deploy):**
   - o serviço web gratuito do Render dorme depois de 15 minutos sem acesso, e acordar leva mais
     que 5 s: o primeiro aviso depois de um tempo parado vai falhar e depender das novas tentativas

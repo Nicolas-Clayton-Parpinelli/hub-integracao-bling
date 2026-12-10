@@ -251,3 +251,44 @@ def test_avisos_simultaneos_nao_esperam_uns_pelos_outros(session, erp, monkeypat
     duracao = time.perf_counter() - inicio
     assert [r.status_code for r in respostas] == [200] * 8
     assert duracao < 1.2, f"{duracao:.2f}s: os avisos foram atendidos um depois do outro"
+
+
+def test_aviso_agrupado_que_ficou_sem_tarefa_e_atendido_pela_varredura(session, erp):
+    """Corrida do ADR 0004: o aviso foi agrupado à tarefa que o worker já tinha pegado, e a
+    releitura terminou sem enxergá-lo (ainda não estava gravado)."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from app.webhooks import processamento
+
+    postar(envelope(event_id="ev-a", produto={"id": 501}))
+    postar(envelope(event_id="ev-b", produto={"id": 501}))
+    assert _evento("ev-b").status == "agrupado"
+    with Session(get_engine()) as s:  # a releitura roda sem ver o ev-b
+        s.execute(update(WebhookEvento).where(WebhookEvento.event_id == "ev-b").values(status="x"))
+        s.commit()
+    while worker.processar_uma():
+        pass
+    with Session(get_engine()) as s:  # ... e só então o ev-b aparece, já sem tarefa viva
+        s.execute(
+            update(WebhookEvento)
+            .where(WebhookEvento.event_id == "ev-b")
+            .values(status="agrupado", recebido_em=datetime.now(UTC) - timedelta(minutes=5))
+        )
+        s.commit()
+        assert processamento.varrer_agrupados(s) == 1
+        assert processamento.varrer_agrupados(s) == 0  # não duplica enquanto a tarefa vive
+        s.commit()
+    while worker.processar_uma():
+        pass
+    assert _evento("ev-b").status == "processado"
+
+
+def test_varredura_ignora_aviso_recente_ou_com_tarefa_viva(session, erp):
+    from app.webhooks import processamento
+
+    postar(envelope(event_id="ev-a", produto={"id": 501}))
+    postar(envelope(event_id="ev-b", produto={"id": 501}))
+    with Session(get_engine()) as s:
+        assert processamento.varrer_agrupados(s, idade_s=0) == 0  # a tarefa ainda está pendente

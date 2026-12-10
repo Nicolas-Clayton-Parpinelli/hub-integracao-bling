@@ -166,6 +166,16 @@ def processar_uma() -> bool:
     return True
 
 
+def tarefas_do_minuto() -> None:
+    """Rotinas leves do worker, uma vez por minuto."""
+    agendar_reconciliacao()
+    with Session(get_engine()) as s:
+        refeitas = processamento.varrer_agrupados(s)
+        s.commit()
+    if refeitas:
+        log.info("%s aviso(s) agrupado(s) sem tarefa viva: releitura enfileirada de novo", refeitas)
+
+
 def agendar_reconciliacao() -> None:
     """Cria a rodada do dia se já passou da hora (barato: uma inserção que quase sempre colide)."""
     with Session(get_engine()) as s:
@@ -183,9 +193,9 @@ def rodar(parar: threading.Event) -> None:
         if time.monotonic() >= proxima_conferencia:
             proxima_conferencia = time.monotonic() + 60
             try:
-                agendar_reconciliacao()
+                tarefas_do_minuto()
             except Exception:
-                log.exception("falha ao agendar a reconciliação; tento de novo em 1 minuto")
+                log.exception("falha nas rotinas do minuto; tento de novo em 1 minuto")
         try:
             trabalhou = processar_uma()
         except Exception:
