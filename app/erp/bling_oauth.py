@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.erp import token_store
 from app.erp.base import ErpAuthError, ErpUnavailable
+from app.metricas import Cronometro
 from app.models import OAuthState
 
 STATE_VALIDADE = timedelta(minutes=10)
@@ -63,16 +64,18 @@ def _pedir_token(dados: dict, transport: httpx2.BaseTransport | None = None) -> 
     s = get_settings().erp()
     if not s.client_id or not s.client_secret:
         raise ErpAuthError("BLING_CLIENT_ID/BLING_CLIENT_SECRET não configurados")
-    try:
-        with httpx2.Client(transport=transport, timeout=15) as client:
-            resp = client.post(
-                s.token_url,
-                data=dados,
-                auth=httpx2.BasicAuth(s.client_id, s.client_secret),
-                headers={**HEADERS_JWT, "Accept": "1.0"},
-            )
-    except httpx2.TransportError as exc:
-        raise ErpUnavailable("Falha de rede ao pedir token ao Bling") from exc
+    with Cronometro(s.provider, "POST /oauth/token") as c:
+        try:
+            with httpx2.Client(transport=transport, timeout=15) as client:
+                resp = client.post(
+                    s.token_url,
+                    data=dados,
+                    auth=httpx2.BasicAuth(s.client_id, s.client_secret),
+                    headers={**HEADERS_JWT, "Accept": "1.0"},
+                )
+        except httpx2.TransportError as exc:
+            raise ErpUnavailable("Falha de rede ao pedir token ao Bling") from exc
+        c.status = resp.status_code
 
     if resp.status_code >= 500:
         raise ErpUnavailable(f"Bling indisponível ao pedir token (HTTP {resp.status_code})")

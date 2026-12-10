@@ -5,6 +5,7 @@ from sqlalchemy import (
     BigInteger,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -254,3 +255,28 @@ class Divergencia(Base):
     decidido_por: Mapped[str] = mapped_column(String(120), default="")
     decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MetricaMinuto(Base):
+    """Chamadas somadas por minuto, origem, endpoint e status (0 = sem resposta).
+
+    As colunas ate_*ms contam quantas chamadas couberam em cada faixa de tempo: dá para achar
+    o p95 aproximado sem guardar cada chamada."""
+
+    __tablename__ = "metricas_minuto"
+
+    minuto: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    origem: Mapped[str] = mapped_column(String(20), primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(120), primary_key=True)
+    status: Mapped[int] = mapped_column(Integer, primary_key=True)
+    qtd: Mapped[int] = mapped_column(Integer, default=0)
+    soma_ms: Mapped[float] = mapped_column(Float, default=0)
+    max_ms: Mapped[float] = mapped_column(Float, default=0)
+    ate_50ms: Mapped[int] = mapped_column(Integer, default=0)
+    ate_100ms: Mapped[int] = mapped_column(Integer, default=0)
+    ate_250ms: Mapped[int] = mapped_column(Integer, default=0)
+    ate_500ms: Mapped[int] = mapped_column(Integer, default=0)
+    ate_1000ms: Mapped[int] = mapped_column(Integer, default=0)
+    ate_2500ms: Mapped[int] = mapped_column(Integer, default=0)
+    ate_5000ms: Mapped[int] = mapped_column(Integer, default=0)
+    acima: Mapped[int] = mapped_column(Integer, default=0)

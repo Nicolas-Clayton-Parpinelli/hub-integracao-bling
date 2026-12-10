@@ -11,6 +11,7 @@ import time
 
 from sqlalchemy.orm import Session
 
+from app import metricas
 from app.canal.loja import CanalError, criar_loja_client
 from app.config import get_settings
 from app.db import get_engine
@@ -171,6 +172,7 @@ def tarefas_do_minuto() -> None:
     agendar_reconciliacao()
     with Session(get_engine()) as s:
         refeitas = processamento.varrer_agrupados(s)
+        metricas.apagar_antigas(s)
         s.commit()
     if refeitas:
         log.info("%s aviso(s) agrupado(s) sem tarefa viva: releitura enfileirada de novo", refeitas)
@@ -189,6 +191,7 @@ def rodar(parar: threading.Event) -> None:
     intervalo = get_settings().fila_intervalo_s
     log.info("worker iniciado (intervalo %.1fs)", intervalo)
     proxima_conferencia = 0.0
+    descarga = metricas.descarregar_em_segundo_plano(parar)
     while not parar.is_set():
         if time.monotonic() >= proxima_conferencia:
             proxima_conferencia = time.monotonic() + 60
@@ -203,6 +206,7 @@ def rodar(parar: threading.Event) -> None:
             trabalhou = False
         if not trabalhou:
             parar.wait(intervalo)
+    descarga.join(timeout=5)  # grava as últimas métricas antes de sair
     log.info("worker encerrado")
 
 

@@ -1,12 +1,27 @@
+import threading
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.db import database_is_up
 from app.logs import silenciar_health
+from app.metricas import MedirApi, descarregar_em_segundo_plano
 from app.routes import bling_auth, estoque, fila, pedidos, reconciliacao, webhooks
 
-app = FastAPI(title="Hub de integração Bling", version="0.2.0")
+
+@asynccontextmanager
+async def ciclo_de_vida(_app: FastAPI):
+    parar = threading.Event()
+    descarga = descarregar_em_segundo_plano(parar)
+    yield
+    parar.set()
+    descarga.join(timeout=5)  # grava o que sobrou antes de desligar
+
+
+app = FastAPI(title="Hub de integração Bling", version="0.3.0", lifespan=ciclo_de_vida)
+app.add_middleware(MedirApi)
 app.include_router(bling_auth.router)
 app.include_router(pedidos.router)
 app.include_router(fila.router)
