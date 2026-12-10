@@ -32,6 +32,11 @@ class ErpFalso:
         self.leituras_de_saldo = 0
         self._trava = threading.Lock()
 
+    def listar_produtos(self, pagina=1, limite=100):
+        todos = sorted(self.catalogo.items(), key=lambda kv: kv[1])
+        fatia = todos[(pagina - 1) * limite : pagina * limite]
+        return [Produto(pid, c, c, self.precos.get(c, Decimal(10))) for c, pid in fatia]
+
     def obter_saldos(self, produto_ids):
         self.leituras_de_saldo += 1
         return [
@@ -113,16 +118,32 @@ def eventos(pedido_id):
 
 
 class LojaFalsa:
-    """API da loja em memória: guarda o que o hub mandou."""
+    """API da loja em memória: guarda o que o hub mandou. 'pendentes' imita as vendas que a
+    loja ainda não entregou ao hub (a loja real desconta essas do disponível)."""
 
     def __init__(self, skus=("TESTE-CAM-P", "TESTE-CANECA", "TESTE-BONE")):
         self.skus = list(skus)
         self.estoque: dict[str, int] = {}
         self.precos: dict = {}
+        self.pendentes: dict[str, int] = {}
         self.chamadas: list[tuple] = []
 
     def listar_skus(self):
         return list(self.skus)
+
+    def obter_produto(self, sku):
+        if sku not in self.skus:
+            return None
+        return {
+            "sku": sku,
+            "nome": sku,
+            "preco": str(self.precos.get(sku, Decimal(10))),
+            "estoque": self.estoque.get(sku, 0),
+            "pendentes_hub": self.pendentes.get(sku, 0),
+        }
+
+    def listar_produtos(self):
+        return [self.obter_produto(sku) for sku in self.skus]
 
     def atualizar_produto(self, sku, disponivel_erp=None, preco=None):
         from app.canal.loja import ProdutoNaoExisteNaLoja
@@ -131,7 +152,7 @@ class LojaFalsa:
         if sku not in self.skus:
             raise ProdutoNaoExisteNaLoja(sku)
         if disponivel_erp is not None:
-            self.estoque[sku] = disponivel_erp
+            self.estoque[sku] = max(0, disponivel_erp - self.pendentes.get(sku, 0))
         if preco is not None:
             self.precos[sku] = preco
         return {"sku": sku, "estoque": self.estoque.get(sku, 0), "preco": str(preco)}

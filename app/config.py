@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     fila_intervalo_s: float = 1.0  # o worker procura trabalho a cada X segundos quando ociosa
 
     # Token para as rotas administrativas (reprocessar a fila de mortos).
+    # Hora (no fuso do Brasil) a partir da qual roda a reconciliação do dia; -1 desliga.
+    reconciliacao_hora: int = 3
     admin_token: str = ""
 
     # Chave Fernet que criptografa os tokens no banco. Gere com:

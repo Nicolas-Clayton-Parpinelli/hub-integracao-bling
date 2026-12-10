@@ -53,6 +53,8 @@ jobs:
           # Esperas curtas: o CI vê a recuperação em segundos, não em minutos.
           echo "FILA_BASE_S=1" >> .env
           echo "FILA_PISO_429_S=2" >> .env
+          # A rodada agendada não pode cair no meio dos passos; o e2e roda uma manual.
+          echo "RECONCILIACAO_HORA=-1" >> .env
       - name: Sobe o compose (hub + Bling falso + loja + Postgres)
         run: |
           docker compose up -d --build --wait

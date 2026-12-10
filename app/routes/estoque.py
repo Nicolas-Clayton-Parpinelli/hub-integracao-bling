@@ -35,7 +35,8 @@ def listar(session: SessionDep):
 
 @router.post("/ressincronizar")
 def ressincronizar(session: SessionDep, _: Admin):
-    """Enfileira o recálculo de todos os SKUs da loja. A etapa 7 roda isto todo dia."""
+    """Enfileira o recálculo de todos os SKUs da loja (sem trava: vale o ERP, exceto onde a
+    reconciliação espera aprovação)."""
     try:
         skus = criar_loja_client().listar_skus()
     except CanalError as exc:

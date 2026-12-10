@@ -7,6 +7,7 @@ limitador do cliente é por processo. Mais workers exigiriam dividir a taxa (ADR
 import logging
 import signal
 import threading
+import time
 
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from app.estoque.chaves import TAREFA_RECALCULAR_ESTOQUE, TAREFA_RECALCULAR_PREC
 from app.fila import fila
 from app.models import Pedido
 from app.pedidos import servico
+from app.reconciliacao import servico as reconciliacao
 from app.webhooks import processamento, recebimento
 
 log = logging.getLogger("worker")
@@ -77,11 +79,35 @@ def executar_recalcular_preco(r: fila.Reivindicada) -> None:
         trabalho.commit()
 
 
+def executar_reconciliar(r: fila.Reivindicada) -> None:
+    """Chave 'reconciliacao:N': lista os SKUs e enfileira uma tarefa por SKU."""
+    execucao_id = int(r.chave.split(":")[1])
+    engine = get_engine()
+    with Session(engine) as trabalho, Session(engine) as sessao_erp:
+        reconciliacao.espalhar_rodada(
+            trabalho, criar_erp_client(sessao_erp), criar_loja_client(), execucao_id
+        )
+        trabalho.commit()
+
+
+def executar_reconciliar_sku(r: fila.Reivindicada) -> None:
+    """Chave 'reconciliacao:N:SKU'."""
+    _, execucao_id, sku = r.chave.split(":", 2)
+    engine = get_engine()
+    with Session(engine) as trabalho, Session(engine) as sessao_erp:
+        reconciliacao.reconciliar_sku(
+            trabalho, criar_erp_client(sessao_erp), criar_loja_client(), int(execucao_id), sku
+        )
+        trabalho.commit()
+
+
 EXECUTORES = {
     servico.TAREFA_ENVIAR_PEDIDO: executar_enviar_pedido,
     recebimento.TAREFA_ATUALIZAR_PEDIDO: _executar_por_chave(processamento.atualizar_pedido),
     TAREFA_RECALCULAR_ESTOQUE: executar_recalcular_estoque,
     TAREFA_RECALCULAR_PRECO: executar_recalcular_preco,
+    reconciliacao.TAREFA_RECONCILIAR: executar_reconciliar,
+    reconciliacao.TAREFA_RECONCILIAR_SKU: executar_reconciliar_sku,
 }
 
 STATUS_DO_PEDIDO = {"pendente": "na_fila", "morta": "erro", "pausada": "aguardando_login"}
@@ -140,10 +166,26 @@ def processar_uma() -> bool:
     return True
 
 
+def agendar_reconciliacao() -> None:
+    """Cria a rodada do dia se já passou da hora (barato: uma inserção que quase sempre colide)."""
+    with Session(get_engine()) as s:
+        novo = reconciliacao.agendar_se_for_hora(s)
+        s.commit()
+    if novo is not None:
+        log.info("reconciliação agendada do dia criada (rodada %s)", novo)
+
+
 def rodar(parar: threading.Event) -> None:
     intervalo = get_settings().fila_intervalo_s
     log.info("worker iniciado (intervalo %.1fs)", intervalo)
+    proxima_conferencia = 0.0
     while not parar.is_set():
+        if time.monotonic() >= proxima_conferencia:
+            proxima_conferencia = time.monotonic() + 60
+            try:
+                agendar_reconciliacao()
+            except Exception:
+                log.exception("falha ao agendar a reconciliação; tento de novo em 1 minuto")
         try:
             trabalhou = processar_uma()
         except Exception:

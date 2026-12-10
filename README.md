@@ -92,6 +92,30 @@ disponível na loja = saldo no Bling − pedidos da loja que o Bling ainda não 
 - O preço muda na loja quando o Bling avisa que o produto mudou.
 - `GET /estoque` mostra, por SKU, o saldo no Bling, as reservas e o que foi para a loja.
 
+### Reconciliação diária
+
+Uma vez por dia (a partir das 3h de Brasília, ou quando você pedir), o hub compara a loja com o
+Bling, SKU por SKU ([ADR 0006](docs/adr/0006-reconciliacao-diaria.md)):
+
+| Encontrou | O que acontece |
+|---|---|
+| Loja com **mais** estoque do que devia | Corrige na hora, para baixo |
+| Loja com **menos** estoque do que devia | Fica pendente até alguém aprovar |
+| Preço diferente | Fica pendente até alguém aprovar |
+| SKU só na loja ou só no Bling | Só informa |
+
+Enquanto houver pendência, os recálculos de rotina podem **baixar** a loja, mas não subir.
+Assim uma compra no meio do caminho não aplica sem aprovação o aumento que estava esperando.
+Cada decisão guarda quem aprovou e quando.
+
+```bash
+curl -X POST localhost:8000/reconciliacao -H "X-Admin-Token: $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" -d '{"nome": "Nicolas"}'
+curl localhost:8000/reconciliacao/pendentes
+curl -X POST localhost:8000/reconciliacao/divergencias/1/aprovar -H "X-Admin-Token: $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" -d '{"nome": "Nicolas"}'
+```
+
 ## Bling falso
 
 Sobe junto com `docker compose up` em `http://localhost:8001` e imita a API v3:
@@ -109,7 +133,7 @@ mudam. Para conectar: abra `http://localhost:8000/bling/login` e clique em **Aut
 
 ### Modo caos
 
-> Os endereços `/_caos` e `/_reset` não têm senha: existem só no simulador, para testes e demonstração.
+> Os endereços `/_caos`, `/_estoque_sem_aviso` e `/_reset` não têm senha: existem só no simulador, para testes e demonstração.
 
 ```bash
 # 30% das respostas com 429, 10% com 500 e 2 s de lentidão
@@ -182,6 +206,12 @@ Bling falso e conferem se o falso devolve todos os campos das respostas gravadas
 | GET | `/webhooks/eventos` | Últimos avisos, com status e repetições |
 | GET | `/estoque` | Por SKU: saldo no ERP, reservas e o disponível mandado à loja |
 | POST | `/estoque/ressincronizar` | Recalcula todos os SKUs da loja (exige `X-Admin-Token`) |
+| POST | `/reconciliacao` | Roda a reconciliação agora (exige `X-Admin-Token` e `{"nome"}`) |
+| GET | `/reconciliacao` | Últimas rodadas, com a situação e a contagem por ação |
+| GET | `/reconciliacao/{id}` | Relatório de uma rodada, com cada divergência |
+| GET | `/reconciliacao/pendentes` | Divergências esperando decisão |
+| POST | `/reconciliacao/divergencias/{id}/aprovar` | Aprova e recalcula na hora (exige `X-Admin-Token` e `{"nome"}`) |
+| POST | `/reconciliacao/divergencias/{id}/rejeitar` | Deixa a loja como está (exige `X-Admin-Token` e `{"nome"}`) |
 
 A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001`.
 
@@ -193,6 +223,6 @@ A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001
 4. Fila de tarefas no PostgreSQL, novas tentativas e fila de mortos (DLQ) ✔
 5. Idempotência dos webhooks ✔
 6. Sincronização de estoque e preço ✔
-7. Reconciliação diária
+7. Reconciliação diária ✔
 8. Painel de saúde
 9. Deploy (Render + Supabase)
