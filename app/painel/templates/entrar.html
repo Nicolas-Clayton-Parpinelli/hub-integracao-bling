@@ -3,7 +3,8 @@
 {% block conteudo %}
 <div class="cartao" style="max-width:420px;margin:40px auto">
   <h1>Entrar no painel</h1>
-  <p class="sub">Use o <code>ADMIN_TOKEN</code> do <code>.env</code>. A sessão dura 12 horas.</p>
+  <p class="sub">Use o <code>ADMIN_TOKEN</code>: no PC, o do <code>.env</code>; no Render, o de <em>Environment</em>.
+    A sessão dura 12 horas.</p>
   {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
   <form method="post" action="/painel/entrar">
     <input type="password" name="token" autocomplete="current-password" required

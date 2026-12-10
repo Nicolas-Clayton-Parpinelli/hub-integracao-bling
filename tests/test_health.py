@@ -26,3 +26,12 @@ def test_health_503_quando_banco_cai(monkeypatch):
 
 def test_engine_aponta_para_postgres():
     assert db.get_engine().dialect.name == "postgresql"
+
+
+def test_pagina_inicial_aponta_para_a_loja_e_o_painel():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    html = TestClient(app).get("/").text
+    assert 'href="/loja/"' in html and 'href="/painel"' in html

@@ -274,4 +274,4 @@ A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001
 6. Sincronização de estoque e preço ✔
 7. Reconciliação diária ✔
 8. Painel de saúde ✔
-9. Deploy (Render + Supabase)
+9. Deploy (Render + Supabase) ✔ — https://hub-integracao-bling.onrender.com
