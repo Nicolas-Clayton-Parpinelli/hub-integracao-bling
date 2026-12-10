@@ -30,6 +30,8 @@ REFRESH_ATENCAO_DIAS = 20
 REFRESH_PROBLEMA_DIAS = 27
 ATRASO_FILA = timedelta(minutes=2)  # vencida e ninguém pegou: o worker parou?
 TAXA_ERRO_PROBLEMA = 0.05
+# Poucas chamadas fazem uma falha virar "50%": problema só com um mínimo de falhas de verdade.
+FALHAS_MINIMAS_PROBLEMA = 3
 
 
 def _pior(*niveis: str) -> str:
@@ -177,7 +179,12 @@ def endpoints(session: Session, agora: datetime, minutos: int = 60) -> list[dict
     for r in linhas:
         falhas = r.erro_5xx + r.sem_resposta
         taxa = falhas / r.total if r.total else 0
-        nivel = "problema" if taxa > TAXA_ERRO_PROBLEMA else ("atencao" if r.limite else "ok")
+        if falhas >= FALHAS_MINIMAS_PROBLEMA and taxa > TAXA_ERRO_PROBLEMA:
+            nivel = "problema"
+        elif falhas or r.limite:
+            nivel = "atencao"
+        else:
+            nivel = "ok"
         saida.append(
             {
                 "origem": r.origem,
@@ -241,7 +248,9 @@ def visao_geral(session: Session, agora: datetime | None = None) -> dict:
     blocos["endpoints_nivel"] = _pior(*(e["nivel"] for e in lista))
     com_falha = [e for e in lista if e["nivel"] == "problema"]
     blocos["endpoints_motivo"] = (
-        f"{len(com_falha)} endpoint(s) com mais de 5% de falha na última hora" if com_falha else ""
+        f"{len(com_falha)} endpoint(s) com 3 ou mais falhas e mais de 5% na última hora"
+        if com_falha
+        else ""
     )
     return {
         "agora": agora,
