@@ -35,3 +35,12 @@ def test_chave_errada_gera_erro_de_autenticacao(session, monkeypatch):
 def test_expira_em_breve_usa_margem_de_5_minutos():
     assert _tokens(minutos=3).expira_em_breve()
     assert not _tokens(minutos=30).expira_em_breve()
+
+
+def test_segredo_longo_que_nao_e_fernet_vira_chave(monkeypatch):
+    from app.config import get_settings
+    from app.erp import token_store
+
+    monkeypatch.setattr(get_settings(), "token_encryption_key", "x+/" * 20)  # como o do Render
+    f = token_store._fernet()
+    assert f.decrypt(f.encrypt(b"oi")) == b"oi"

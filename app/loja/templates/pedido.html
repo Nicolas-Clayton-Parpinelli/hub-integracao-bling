@@ -7,7 +7,7 @@
   <div class="alerta ok">Pedido entregue ao hub (pedido nº {{ pedido.hub_pedido_id }} no hub).</div>
 {% else %}
   <div class="alerta erro">O hub não confirmou o recebimento. O pedido está guardado e pode ser reenviado.
-    <form method="post" action="/pedidos/{{ pedido.id }}/reenviar" style="margin:0">
+    <form method="post" action="{{ request.scope.root_path }}/pedidos/{{ pedido.id }}/reenviar" style="margin:0">
       <button type="submit">Reenviar ao hub</button></form></div>
 {% endif %}
 <div class="cartao">
@@ -24,5 +24,5 @@
   {% set rotulo = {"enviado": "Entregue", "pendente": "Pendente", "falha_envio": "Falhou"} %}
   <p>Envio ao hub: <span class="selo {{ pedido.envio_hub }}">{{ rotulo.get(pedido.envio_hub, pedido.envio_hub) }}</span></p>
 </div>
-<p><a href="/">Voltar à loja</a></p>
+<p><a href="{{ request.scope.root_path }}/">Voltar à loja</a></p>
 {% endblock %}

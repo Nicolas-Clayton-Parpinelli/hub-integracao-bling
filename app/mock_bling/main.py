@@ -8,15 +8,17 @@ Endereços extras, que o Bling real não tem (começam com _):
 """
 
 import base64
+import hmac
 import os
 import threading
 import time
 from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
+from html import escape
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, FastAPI, Form, Header, Request
+from fastapi import APIRouter, Depends, FastAPI, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -29,6 +31,16 @@ CLIENT_SECRET = os.getenv("MOCK_BLING_CLIENT_SECRET", "segredo-local")
 REDIRECT_URI = os.getenv("MOCK_BLING_REDIRECT_URI", "http://localhost:8000/bling/callback")
 
 WEBHOOK_URL = os.getenv("MOCK_BLING_WEBHOOK_URL", "")
+# Com o simulador publicado, os botões de teste (/_caos, /_reset...) exigem este token.
+ADMIN_TOKEN = os.getenv("MOCK_BLING_ADMIN_TOKEN", "")
+
+
+def exigir_admin(x_admin_token: Annotated[str, Header()] = "") -> None:
+    if ADMIN_TOKEN and not hmac.compare_digest(x_admin_token.encode(), ADMIN_TOKEN.encode()):
+        raise HTTPException(401, "X-Admin-Token ausente ou errado")
+
+
+AdminMock = Annotated[None, Depends(exigir_admin)]
 
 
 @asynccontextmanager
@@ -85,17 +97,19 @@ oauth = APIRouter(prefix="/Api/v3/oauth")
 
 
 @oauth.get("/authorize", response_class=HTMLResponse)
-def authorize(response_type: str = "", client_id: str = "", state: str = ""):
+def authorize(request: Request, response_type: str = "", client_id: str = "", state: str = ""):
     if response_type != "code" or client_id != CLIENT_ID:
         return HTMLResponse("<h1>Aplicativo inválido</h1>", status_code=400)
-    # Tela de consentimento simples. O botão manda para /authorize/aprovar.
+    # Tela de consentimento simples. O botão manda para /authorize/aprovar. O state vem da URL:
+    # escapado, senão vira XSS refletido no simulador publicado.
+    base = request.scope.get("root_path", "")
     return f"""<!doctype html><html lang="pt-br"><meta charset="utf-8">
 <title>Bling falso — autorizar</title>
 <body style="font-family:sans-serif;max-width:420px;margin:60px auto">
 <h1>Bling falso</h1>
 <p>O aplicativo <b>Hub de integração</b> quer acessar produtos, estoque e pedidos.</p>
-<form method="post" action="/Api/v3/oauth/authorize/aprovar">
-<input type="hidden" name="state" value="{state}">
+<form method="post" action="{escape(base)}/Api/v3/oauth/authorize/aprovar">
+<input type="hidden" name="state" value="{escape(state)}">
 <button type="submit">Autorizar</button></form></body></html>"""
 
 
@@ -453,7 +467,7 @@ def ver_caos(est: EstadoDep):
 
 
 @app.post("/_caos")
-def ligar_caos(est: EstadoDep, dados: CaosIn):
+def ligar_caos(est: EstadoDep, dados: CaosIn, _: AdminMock):
     if dados.taxa_429 + dados.taxa_500 > 1:
         return JSONResponse({"detail": "taxa_429 + taxa_500 não pode passar de 1"}, 422)
     with est.trava:
@@ -489,7 +503,7 @@ def ver_webhooks(request: Request):
 
 
 @app.post("/_webhooks/reativar")
-def reativar_webhooks(request: Request):
+def reativar_webhooks(request: Request, _: AdminMock):
     """Como no painel do Bling: depois de desativado, só volta reativando à mão."""
     emissor = request.app.state.emissor
     if emissor is not None:
@@ -503,7 +517,7 @@ class SaldoSilenciosoIn(BaseModel):
 
 
 @app.post("/_estoque_sem_aviso")
-def estoque_sem_aviso(est: EstadoDep, dados: SaldoSilenciosoIn):
+def estoque_sem_aviso(est: EstadoDep, dados: SaldoSilenciosoIn, _: AdminMock):
     """Muda o saldo sem mandar webhook: a reconciliação diária é que tem de perceber."""
     with est.trava:
         if not est.definir_saldo_sem_aviso(dados.codigo, dados.saldo):
@@ -512,6 +526,6 @@ def estoque_sem_aviso(est: EstadoDep, dados: SaldoSilenciosoIn):
 
 
 @app.post("/_reset")
-def reset(request: Request):
+def reset(request: Request, _: AdminMock):
     request.app.state.estado = Estado(pedido_baixa_estoque=PEDIDO_BAIXA_ESTOQUE)
     return {"status": "dados iniciais restaurados"}

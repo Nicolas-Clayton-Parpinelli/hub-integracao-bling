@@ -3,7 +3,7 @@
 <h1>Produtos</h1>
 <p class="sub">Escolha as quantidades e finalize. O pedido vai para o hub, que o cria no ERP.</p>
 {% if erro %}<div class="alerta erro" role="alert">{{ erro }}</div>{% endif %}
-<form method="post" action="/checkout">
+<form method="post" action="{{ request.scope.root_path }}/checkout">
   <div class="grade">
   {% for p in produtos %}
     <div class="cartao produto">

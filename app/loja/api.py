@@ -34,7 +34,9 @@ async def exigir_hub(
     if not segredo:
         raise HTTPException(503, "LOJA_WEBHOOK_SECRET não configurado na loja")
     corpo = await request.body()
-    ctx = contexto(request.method, request.url.path)
+    # Montada em /loja (deploy de serviço único), a rota assinada pelo hub é a de dentro da loja.
+    caminho = request.url.path.removeprefix(request.scope.get("root_path", ""))
+    ctx = contexto(request.method, caminho)
     if not verificar(segredo, corpo, x_hub_timestamp, x_hub_assinatura, contexto=ctx):
         raise HTTPException(401, "Assinatura do hub inválida ou vencida")
 

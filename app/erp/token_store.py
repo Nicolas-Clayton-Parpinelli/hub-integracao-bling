@@ -4,6 +4,8 @@ Se o banco vazar, os tokens não servem sem a TOKEN_ENCRYPTION_KEY,
 que fica só na variável de ambiente.
 """
 
+import base64
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -33,9 +35,13 @@ def _fernet() -> Fernet:
     try:
         return Fernet(key.encode())
     except ValueError as exc:
-        raise ErpAuthError(
-            "TOKEN_ENCRYPTION_KEY inválida: gere com o comando do .env.example"
-        ) from exc
+        if len(key) < 32:
+            raise ErpAuthError(
+                "TOKEN_ENCRYPTION_KEY inválida: gere com o comando do .env.example"
+            ) from exc
+    # Um segredo longo que não é chave Fernet (como o "Generate" do Render) vira uma chave por
+    # SHA-256. Assim o segredo nasce no painel do Render e não passa por ninguém.
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()))
 
 
 def validar_chave() -> None:

@@ -62,13 +62,12 @@ Pela documentação do Bling (`developer.bling.com.br/webhooks`):
   **Resolvido na etapa 8:** a cada minuto o worker procura avisos `agrupado` com mais de 2 minutos
   cuja chave não tem tarefa viva (pendente, executando ou morta) e enfileira a releitura de novo.
   Ela é idempotente e marca o aviso como `processado`.
-- **Etapa 9 (deploy):**
-  - o serviço web gratuito do Render dorme depois de 15 minutos sem acesso, e acordar leva mais
-    que 5 s: o primeiro aviso depois de um tempo parado vai falhar e depender das novas tentativas
-    do Bling. Decidir no deploy (por exemplo, um "ping" para manter acordado, conferindo antes se
-    cabe nas horas gratuitas e nas regras do Render);
-  - as credenciais padrão do Bling falso (`hub-local` / `segredo-local`) estão no repositório. Na
-    demonstração online, exigir valores próprios por variável de ambiente; senão qualquer pessoa
-    consegue assinar avisos para `/webhooks/bling-falso` (o estrago é pequeno, porque o hub relê a
-    API, mas gasta requisições e polui a linha do tempo);
-  - configurar a aba **Webhooks** do aplicativo no Bling com a URL pública do hub.
+- **Etapa 9 (deploy), decidido no [ADR 0008](0008-deploy-servico-unico.md):**
+  - **sem "ping":** as horas grátis do Render são do workspace e derrubariam os outros projetos.
+    O primeiro aviso depois de 15 minutos parado falha e depende das novas tentativas, que o Bling
+    real faz por até 3 dias;
+  - **resolvido:** em produção, o serviço não sobe com o segredo padrão do Bling falso
+    (`segredo-local`). O segredo é gerado pelo Render;
+  - **adiado:** a demonstração no ar usa o Bling falso. Configurar a aba **Webhooks** do aplicativo
+    no Bling real e gravar o primeiro aviso real como fixture fica para quando houver conta paga
+    ou novo período de teste.

@@ -36,7 +36,7 @@ def test_worker_envia_o_pedido(session, erp):
     pid = enviar_webhook(pedido_da_loja()).json()["pedido_id"]
     assert worker.processar_uma() is True
 
-    detalhe = client.get(f"/pedidos/{pid}").json()
+    detalhe = client.get(f"/pedidos/{pid}", headers={"X-Admin-Token": "admin-teste"}).json()
     assert detalhe["status"] == "enviado" and detalhe["erp_pedido_id"] == 7001
     assert detalhe["total"] == "118.90"
     assert eventos(pid) == ["recebido", "enviando", "enviado"]
@@ -81,5 +81,6 @@ def test_caches_evitam_buscar_sku_e_criar_contato_de_novo(session, erp):
 
 def test_listagem_e_pedido_inexistente(session, erp):
     enviar_webhook(pedido_da_loja())
-    assert len(client.get("/pedidos").json()) == 1
-    assert client.get("/pedidos/999").status_code == 404
+    admin = {"X-Admin-Token": "admin-teste"}
+    assert len(client.get("/pedidos", headers=admin).json()) == 1
+    assert client.get("/pedidos/999", headers=admin).status_code == 404

@@ -163,6 +163,37 @@ curl -X DELETE localhost:8001/_caos   # desliga
 curl -X POST localhost:8001/_reset    # volta aos dados iniciais
 ```
 
+## No ar (Render + Supabase)
+
+Demonstração em um único serviço grátis do Render, com o banco no Supabase
+([ADR 0008](docs/adr/0008-deploy-servico-unico.md)):
+
+| Caminho | O que é |
+|---|---|
+| `/loja/` | Loja de exemplo: faça uma compra |
+| `/painel` | Painel de saúde (login com o `ADMIN_TOKEN`) |
+| `/bling-falso/` | Simulador da API v3 do Bling |
+| `/docs` | API do hub (OpenAPI) |
+
+Antes de entrar, saiba de três coisas:
+
+- **Acordar:** depois de 15 minutos sem visita, o serviço dorme, e a primeira visita espera cerca
+  de 1 minuto.
+- **Dados:** a demonstração usa o Bling falso e **recomeça do zero sempre que o serviço acorda**,
+  porque o simulador vive na memória.
+- **Bling real:** ele foi conferido localmente (ADRs 0003 e 0005), mas não fica no ar porque o
+  período de teste vence.
+
+Para publicar a sua cópia:
+
+1. No Supabase, crie um projeto na região **East US (N. Virginia)**, a mesma do Render. Copie a
+   string **Session pooler** (Connect > Session pooler).
+2. No Render, crie o serviço pelo `render.yaml` (Blueprint) ou manualmente com os mesmos valores.
+   Os segredos são gerados pelo próprio Render.
+3. Cole a `DATABASE_URL` no painel do Render (Environment) e faça o deploy. Se algum segredo estiver
+   fraco, o serviço se recusa a subir e diz qual.
+4. Pegue o `ADMIN_TOKEN` no Environment do Render para entrar no painel.
+
 ## Conectar ao Bling real
 
 1. Crie um aplicativo **privado** no Bling (Central de Extensões → Área do integrador) com o link de

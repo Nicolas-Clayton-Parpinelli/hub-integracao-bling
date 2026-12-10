@@ -97,6 +97,8 @@
   </div>
 </header>
 <main>
+{% if demo %}<div class="aviso-topo">Demonstração com o Bling falso: os dados recomeçam do zero
+  sempre que o serviço acorda (o simulador vive na memória).</div>{% endif %}
 {% if aviso %}<div class="aviso-topo">{{ aviso[:200] }}</div>{% endif %}
 {% block conteudo %}{% endblock %}
 </main>
