@@ -7,7 +7,8 @@
 # 9:   estoque: o Bling não baixa pedido em aberto, e mesmo assim a loja não "devolve" as vendas;
 # 10:  reconciliação: loja mexida por fora volta sozinha; estoque que subiu no Bling sem aviso
 #      espera aprovação, uma compra no meio não fura a trava, e a aprovação aplica;
-# 11:  painel: login, CSRF, descartados na tela, botão de caos e métricas gravadas.
+# 11:  painel: login, CSRF, descartados na tela, botão de caos e métricas gravadas;
+# 12:  cancelamento: a loja cancela, devolve à vitrine, e o hub cancela o pedido no Bling falso.
 set -euo pipefail
 
 contem() {  # baixa a página inteira antes de procurar (um "curl | grep -q" quebra com pipefail)
@@ -188,4 +189,27 @@ limites=$(docker compose exec -T db psql -tA -U hub -d hub -c \
 [ "$limites" -gt 0 ]
 curl -sf -b "$JAR" "$HUB/painel" | grep -q "POST /pedidos/vendas"
 echo "11b. Métricas: $limites respostas 429 do Bling falso gravadas; endpoints na tela"
+
+# --- 12. cancelamento -------------------------------------------------------------------
+caneca_na_loja() { docker compose exec -T db psql -tA -U hub -d hub -c \
+  "SELECT estoque FROM loja_produtos WHERE sku = 'TESTE-CANECA'"; }
+antes=$(caneca_na_loja)
+destino=$(curl -sf -o /dev/null -w '%{redirect_url}' -X POST "$LOJA/checkout" \
+  --data-urlencode "qtd_TESTE-CANECA=1" --data-urlencode "nome=Cliente CI")
+codigo=${destino##*/pedidos/}
+esperar_enviado LOJA-000005
+esperar_fila_vazia
+curl -sf -o /dev/null -X POST "$LOJA/pedidos/$codigo/cancelar"
+contem "$LOJA/pedidos/$codigo" "Pedido cancelado"
+esperar_fila_vazia
+id_hub=$(curl -sf -H "$ADM" "$HUB/pedidos" | python3 -c "
+import json, sys
+print(next(p['id'] for p in json.load(sys.stdin) if p['id_externo'] == 'LOJA-000005'))")
+curl -sf -H "$ADM" "$HUB/pedidos/$id_hub" | python3 -c "
+import json, sys
+p = json.load(sys.stdin)
+assert p['status'] == 'cancelado', p['status']
+assert 'cancelado_no_erp' in [e['tipo'] for e in p['eventos']], p['eventos']"
+[ "$(caneca_na_loja)" = "$antes" ]  # a vitrine voltou (o recálculo do hub também conta)
+echo "12. Cancelado na loja (caneca de volta a $antes) e no Bling falso pela fila"
 rm -f "$JAR"

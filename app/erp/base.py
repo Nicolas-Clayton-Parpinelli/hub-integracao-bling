@@ -89,6 +89,14 @@ class ErpClient(ABC):
     def criar_contato(self, cliente: Cliente) -> int: ...
 
     @abstractmethod
+    def buscar_contato_por_documento(self, documento: str) -> int | None:
+        """Contato que já existe no ERP com este CPF/CNPJ (de outro canal, por exemplo)."""
+
+    @abstractmethod
+    def mudar_situacao_pedido(self, pedido_id: int, situacao_id: int) -> None:
+        """Ex.: cancelar o pedido no ERP."""
+
+    @abstractmethod
     def obter_produto(self, produto_id: int) -> Produto | None:
         """Produto atual no ERP (código e preço), ou None se não existe mais."""
 

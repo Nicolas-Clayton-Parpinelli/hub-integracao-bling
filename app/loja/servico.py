@@ -115,7 +115,7 @@ def enviar_ao_hub(session: Session, pedido: LojaPedido, transport=None) -> None:
     try:
         with httpx2.Client(transport=transport, timeout=15) as client:
             resp = client.post(s.hub_webhook_url, content=corpo, headers=headers)
-        ok = resp.status_code in (200, 202)
+        ok = resp.status_code in (200, 202, 404)  # 404: o pedido nunca chegou ao hub
         if not ok:
             log.warning("Hub recusou o pedido %s: HTTP %s", pedido.numero, resp.status_code)
     except httpx2.TransportError as exc:
@@ -128,3 +128,44 @@ def enviar_ao_hub(session: Session, pedido: LojaPedido, transport=None) -> None:
     else:
         pedido.envio_hub = "falha_envio"
     session.commit()
+
+
+def avisar_cancelamento(session: Session, pedido: LojaPedido, transport=None) -> None:
+    """Avisa o hub que o pedido foi cancelado (assinatura com contexto próprio). Se o hub não
+    responder, fica "falha" e o botão manda de novo; o hub ignora aviso repetido."""
+    s = get_settings()
+    corpo = json.dumps({"id_externo": pedido.numero}).encode()
+    headers = {
+        "Content-Type": "application/json",
+        **assinar(s.loja_webhook_secret, corpo, contexto="loja->hub cancelamento"),
+    }
+    try:
+        with httpx2.Client(transport=transport, timeout=15) as client:
+            resp = client.post(f"{s.hub_webhook_url}/cancelamentos", content=corpo, headers=headers)
+        ok = resp.status_code in (200, 202, 404)  # 404: o pedido nunca chegou ao hub
+    except httpx2.TransportError as exc:
+        log.warning("Hub fora do ar ao cancelar %s: %s", pedido.numero, exc)
+        ok = False
+    pedido.cancelamento_hub = "enviado" if ok else "falha"
+    session.commit()
+
+
+def cancelar(session: Session, pedido: LojaPedido) -> None:
+    """Cancela na loja: devolve os itens à vitrine e avisa o hub (que cancela no ERP).
+    Pedido que nunca chegou ao hub só é cancelado aqui."""
+    # Trava a linha: dois cliques em "Cancelar" ao mesmo tempo devolveriam os itens duas vezes.
+    session.refresh(pedido, with_for_update={"key_share": True})
+    if pedido.cancelado_em is None:
+        pedido.cancelado_em = func.now()
+        for item in pedido.itens:
+            produto = session.scalars(
+                select(LojaProduto).where(LojaProduto.sku == item.sku).with_for_update()
+            ).first()
+            if produto is not None:
+                produto.estoque += item.quantidade
+        session.commit()
+    else:
+        session.rollback()  # solta a trava
+    # Avisa mesmo se o envio "falhou": a resposta pode ter se perdido com o pedido já no hub.
+    if pedido.cancelamento_hub != "enviado":
+        avisar_cancelamento(session, pedido)
