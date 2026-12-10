@@ -183,6 +183,6 @@ class MedirApi:
             await self.app(scope, receive, enviar)
         finally:
             rota = scope.get("route")
-            modelo = getattr(rota, "path", None) or "(sem rota)"
+            modelo = getattr(rota, "path", None) or "(rota inexistente)"
             ms = (time.perf_counter() - inicio) * 1000
             COLETOR.registrar("api", f"{scope['method']} {modelo}", status["codigo"], ms)

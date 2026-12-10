@@ -181,10 +181,15 @@ def endpoints(session: Session, agora: datetime, minutos: int = 60) -> list[dict
         taxa = falhas / r.total if r.total else 0
         if falhas >= FALHAS_MINIMAS_PROBLEMA and taxa > TAXA_ERRO_PROBLEMA:
             nivel = "problema"
-        elif falhas or r.limite:
+            motivo = f"{falhas} falhas (5xx ou sem resposta) em {r.total} chamadas"
+        elif falhas:
             nivel = "atencao"
+            motivo = f"{falhas} falha(s): poucas para ser problema"
+        elif r.limite:
+            nivel = "atencao"
+            motivo = f"{r.limite} resposta(s) 429 (limite): a fila espera e tenta de novo"
         else:
-            nivel = "ok"
+            nivel, motivo = "ok", "sem falhas"
         saida.append(
             {
                 "origem": r.origem,
@@ -195,6 +200,8 @@ def endpoints(session: Session, agora: datetime, minutos: int = 60) -> list[dict
                 "erro_5xx": r.erro_5xx,
                 "sem_resposta": r.sem_resposta,
                 "taxa_falha": round(taxa * 100, 1),
+                "taxa_falha_texto": f"{taxa * 100:.1f}".replace(".", ",") + "%",
+                "motivo": motivo,
                 "media_ms": round(r.soma_ms / r.total) if r.total else 0,
                 "p95": _p95([getattr(r, c) for c in COLUNAS_FAIXA]),
                 "max_ms": round(r.max_ms or 0),

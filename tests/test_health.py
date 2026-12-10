@@ -35,3 +35,11 @@ def test_pagina_inicial_aponta_para_a_loja_e_o_painel():
 
     html = TestClient(app).get("/").text
     assert 'href="/loja/"' in html and 'href="/painel"' in html
+
+
+def test_pagina_inicial_responde_a_head():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    assert TestClient(app).head("/").status_code == 200
