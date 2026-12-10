@@ -51,4 +51,7 @@ def verificar(
     agora = time.time() if agora is None else agora
     if abs(agora - ts) > TOLERANCIA_S:
         return False
-    return hmac.compare_digest(_mac(segredo, contexto, str(ts), corpo), assinatura)
+    # Em bytes: com str, um cabeçalho não ASCII fazia o compare_digest levantar TypeError (500).
+    return hmac.compare_digest(
+        _mac(segredo, contexto, str(ts), corpo).encode(), assinatura.encode()
+    )

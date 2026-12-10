@@ -229,7 +229,9 @@ def test_ressincronizar_exige_token_e_agrupa(session, erp, loja_falsa):
     assert r2 == {"skus": 3, "enfileirados": 0, "ja_na_fila": 3}
     drenar()
     assert loja_falsa.estoque == {CAMISETA: 12, CANECA: 25, "TESTE-BONE": 0}
-    assert {e["sku"] for e in client.get("/estoque").json()} == {CAMISETA, CANECA, "TESTE-BONE"}
+    assert {
+        e["sku"] for e in client.get("/estoque", headers={"X-Admin-Token": "admin-teste"}).json()
+    } == {CAMISETA, CANECA, "TESTE-BONE"}
 
 
 # --- ajudas -----------------------------------------------------------------------

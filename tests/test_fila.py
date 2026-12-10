@@ -153,7 +153,7 @@ def test_rotas_de_admin_exigem_token(session, erp, monkeypatch):
 
 def test_resumo_da_fila(session, erp):
     _enviar_webhook(pedido_da_loja())  # 1 envio + 1 recálculo por SKU (2 SKUs)
-    resumo = client.get("/fila").json()
+    resumo = client.get("/fila", headers={"X-Admin-Token": "admin-teste"}).json()
     assert resumo == {"pendente": 3, "executando": 0, "concluida": 0, "morta": 0}
 
 
@@ -169,7 +169,12 @@ def test_sem_login_pausa_sem_gastar_tentativa(session, erp):
     assert (t.status, t.tentativas) == ("pendente", 0)
     assert t.proxima_execucao - datetime.now(UTC) > timedelta(seconds=250)
     assert _pedido(session, pid).status == "aguardando_login"
-    assert client.get("/bling/status").json()["pedidos_aguardando_login"] == 1
+    assert (
+        client.get("/bling/status", headers={"X-Admin-Token": "admin-teste"}).json()[
+            "pedidos_aguardando_login"
+        ]
+        == 1
+    )
 
     vencer_esperas()  # "fez login de novo"
     worker.processar_uma()

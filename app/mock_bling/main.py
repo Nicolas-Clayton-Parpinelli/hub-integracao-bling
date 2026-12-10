@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, FastAPI, Form, Header, HTTPException, Re
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from app.config import get_settings
 from app.logs import silenciar_health
 from app.mock_bling.estado import SITUACOES, Estado
 from app.mock_bling.webhooks import Emissor
@@ -36,7 +37,12 @@ ADMIN_TOKEN = os.getenv("MOCK_BLING_ADMIN_TOKEN", "")
 
 
 def exigir_admin(x_admin_token: Annotated[str, Header()] = "") -> None:
-    if ADMIN_TOKEN and not hmac.compare_digest(x_admin_token.encode(), ADMIN_TOKEN.encode()):
+    if not ADMIN_TOKEN:
+        # No compose fica aberto para os testes; publicado, token vazio fecha (não abre).
+        if get_settings().ambiente == "producao":
+            raise HTTPException(401, "MOCK_BLING_ADMIN_TOKEN não configurado")
+        return
+    if not hmac.compare_digest(x_admin_token.encode(), ADMIN_TOKEN.encode()):
         raise HTTPException(401, "X-Admin-Token ausente ou errado")
 
 
@@ -482,14 +488,14 @@ def ligar_caos(est: EstadoDep, dados: CaosIn, _: AdminMock):
 
 
 @app.delete("/_caos")
-def desligar_caos(est: EstadoDep):
+def desligar_caos(est: EstadoDep, _: AdminMock):
     with est.trava:
         est.caos = type(est.caos)()
         return est.caos.como_dict()
 
 
 @app.get("/_webhooks")
-def ver_webhooks(request: Request):
+def ver_webhooks(request: Request, _: AdminMock):
     emissor = request.app.state.emissor
     if emissor is None:
         return {"ativo": False, "motivo": "MOCK_BLING_WEBHOOK_URL não configurada"}

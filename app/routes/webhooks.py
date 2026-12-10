@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_engine, get_session
 from app.models import WebhookEvento
+from app.routes.fila import Admin
 from app.webhooks import recebimento
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
@@ -39,12 +40,12 @@ async def receber_do_erp(provider: str, request: Request):
 
 
 @router.get("/resumo")
-def resumo(session: SessionDep):
+def resumo(session: SessionDep, _: Admin):
     return recebimento.resumo(session)
 
 
 @router.get("/eventos")
-def eventos(session: SessionDep, limite: int = 50):
+def eventos(session: SessionDep, _: Admin, limite: int = 50):
     linhas = session.scalars(
         select(WebhookEvento).order_by(WebhookEvento.id.desc()).limit(min(limite, 200))
     )

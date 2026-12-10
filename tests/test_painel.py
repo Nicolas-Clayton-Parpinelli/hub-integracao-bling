@@ -59,7 +59,7 @@ def test_cookie_da_sessao_e_protegido(session):
     r = navegador().post("/painel/entrar", data={"token": TOKEN})
     cabecalho = r.headers["set-cookie"].lower()
     assert (
-        "httponly" in cabecalho and "samesite=strict" in cabecalho and "path=/painel" in cabecalho
+        "httponly" in cabecalho and "samesite=strict" in cabecalho and "path=/;" in cabecalho + ";"
     )
     assert TOKEN not in cabecalho
 

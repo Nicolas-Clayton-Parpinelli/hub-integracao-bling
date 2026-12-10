@@ -18,7 +18,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 @router.get("")
-def listar(session: SessionDep):
+def listar(session: SessionDep, _: Admin):
     return [
         {
             "sku": e.sku,

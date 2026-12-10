@@ -73,6 +73,10 @@ class Settings(BaseSettings):
     # (o simulador vive na memória). Nunca liga sozinho; nunca vale com o Bling real.
     demo_recomecar_ao_subir: bool = False
 
+    # Atrás de um proxy (Render), o IP real vem no X-Forwarded-For. Sem proxy, deixe false:
+    # senão qualquer um forja o cabeçalho e escapa do limite de requisições.
+    confiar_x_forwarded_for: bool = False
+
     # "producao" liga as conferências de segurança na subida (ver problemas_de_producao).
     ambiente: str = "local"
     # Conexões por processo. No deploy de serviço único, API e worker dividem o mesmo pool,

@@ -43,6 +43,12 @@ def fechar_pedido(
         raise CheckoutInvalido("Escolha pelo menos um produto.")
     if len(nome.strip()) < 2:
         raise CheckoutInvalido("Informe o seu nome.")
+    # Os mesmos limites das colunas e do hub: sem isso, um nome longo passava aqui e o hub
+    # recusava com 422, deixando o pedido preso como "falhou".
+    if len(nome.strip()) > 120:
+        raise CheckoutInvalido("Nome muito longo (até 120 caracteres).")
+    if len(email.strip()) > 160:
+        raise CheckoutInvalido("E-mail muito longo (até 160 caracteres).")
     documento = "".join(c for c in documento if c.isdigit())
     if documento and len(documento) != 11:
         raise CheckoutInvalido("CPF deve ter 11 dígitos.")

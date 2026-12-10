@@ -75,7 +75,12 @@ def test_cinquenta_copias_ao_mesmo_tempo_viram_um_registro(session, erp):
     assert _contar(WebhookEvento) == 1
     assert _evento("ev-50").duplicatas == 49
     assert _contar(Tarefa) == 1
-    assert client.get("/webhooks/resumo").json()["descartados_por_duplicidade"] == 49
+    assert (
+        client.get("/webhooks/resumo", headers={"X-Admin-Token": "admin-teste"}).json()[
+            "descartados_por_duplicidade"
+        ]
+        == 49
+    )
 
 
 def test_mesmo_evento_de_novo_nao_enfileira_de_novo(session, erp):

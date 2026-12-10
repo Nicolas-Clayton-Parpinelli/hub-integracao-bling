@@ -100,7 +100,7 @@ def test_hub_fora_do_ar_guarda_pedido_e_permite_reenviar(loja):
     assert "Reenviar ao hub" in c.get(resp.headers["location"]).text
 
     hub.status = 202
-    c.post(f"/pedidos/{pedido.id}/reenviar")
+    c.post(f"/pedidos/{pedido.codigo}/reenviar")
     session.expire_all()
     assert session.query(LojaPedido).one().envio_hub == "enviado"
 

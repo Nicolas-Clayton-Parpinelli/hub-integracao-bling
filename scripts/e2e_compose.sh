@@ -22,7 +22,10 @@ LOJA=http://localhost:8002
 ADMIN_TOKEN=$(grep -E '^ADMIN_TOKEN=' .env | cut -d= -f2-)
 ADM="X-Admin-Token: $ADMIN_TOKEN"  # /pedidos mostra dados do cliente: só com o token
 
-autorizar=$(curl -sf -o /dev/null -w '%{redirect_url}' "$HUB/bling/login")
+# Só quem entrou no painel conecta o Bling, e o callback confere o cookie de quem começou.
+JAR=$(mktemp)
+curl -sf -o /dev/null -c "$JAR" -X POST "$HUB/painel/entrar" --data-urlencode "token=$ADMIN_TOKEN"
+autorizar=$(curl -sf -o /dev/null -b "$JAR" -c "$JAR" -w '%{redirect_url}' "$HUB/bling/login")
 echo "1. /bling/login redirecionou para: ${autorizar%%\?*}"
 state=$(python3 -c "import sys,urllib.parse as u; print(u.parse_qs(u.urlparse(sys.argv[1]).query)['state'][0])" "$autorizar")
 
@@ -30,10 +33,11 @@ contem "$autorizar" "Autorizar"
 callback=$(curl -sf -o /dev/null -w '%{redirect_url}' -X POST --data-urlencode "state=$state" "$BLING/Api/v3/oauth/authorize/aprovar")
 echo "2. Bling falso aprovou e devolveu para: ${callback%%\?*}"
 
-contem "$callback" "Bling conectado"
+pagina=$(curl -sf -b "$JAR" -c "$JAR" "$callback")
+case "$pagina" in *"Bling conectado"*) ;; *) echo "callback falhou: $pagina"; exit 1 ;; esac
 echo "3. Callback trocou o code pelos tokens"
 
-curl -sf "$HUB/bling/status" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['conectado'], d; print('4. /bling/status:', d)"
+curl -sf -H "$ADM" "$HUB/bling/status" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['conectado'], d; print('4. /bling/status:', d)"
 
 destino=$(curl -sf -o /dev/null -w '%{redirect_url}' -X POST "$LOJA/checkout" \
   --data-urlencode "qtd_TESTE-CANECA=2" --data-urlencode "nome=Cliente CI" \
@@ -60,7 +64,7 @@ echo "6. Worker criou LOJA-000001 no Bling falso"
 
 esperar_fila_vazia() {  # o worker também relê os avisos do Bling; o caos só vale com a fila parada
   for _ in $(seq 1 60); do
-    if curl -sf "$HUB/fila" | python3 -c "
+    if curl -sf -H "$ADM" "$HUB/fila" | python3 -c "
 import json, sys
 f = json.load(sys.stdin)
 sys.exit(0 if f['pendente'] == 0 and f['executando'] == 0 else 1)"; then
@@ -68,7 +72,7 @@ sys.exit(0 if f['pendente'] == 0 and f['executando'] == 0 else 1)"; then
     fi
     sleep 1
   done
-  echo "A fila não esvaziou em 60 s"; curl -s "$HUB/fila"; return 1
+  echo "A fila não esvaziou em 60 s"; curl -s -H "$ADM" "$HUB/fila"; return 1
 }
 
 esperar_fila_vazia
@@ -85,7 +89,7 @@ assert falhas and set(falhas) <= {'falha_temporario', 'falha_limite'}, tipos
 assert 'enviado' in tipos, tipos
 print('7. Com 500 e 429 de propósito, a fila tentou de novo e enviou:', ' -> '.join(tipos))"
 
-resumo() { curl -sf "$HUB/webhooks/resumo"; }
+resumo() { curl -sf -H "$ADM" "$HUB/webhooks/resumo"; }
 esperar_fila_vazia
 sleep 2  # deixa sair qualquer aviso pendente do pedido anterior
 antes=$(resumo)
@@ -113,7 +117,7 @@ print(f'8. Bling falso mandou 1 aviso x 50 cópias: hub guardou {unicos} e desca
 curl -sf -X DELETE "$BLING/_caos" >/dev/null
 
 esperar_fila_vazia
-curl -sf "$HUB/estoque" | python3 -c "
+curl -sf -H "$ADM" "$HUB/estoque" | python3 -c "
 import json, sys
 e = {x['sku']: x for x in json.load(sys.stdin)}
 # Vendas: 2 + 1 canecas e 1 camiseta, todos pedidos em aberto (o Bling falso não baixou).
@@ -135,10 +139,10 @@ curl -sf -X POST "$BLING/_estoque_sem_aviso" -H "Content-Type: application/json"
 
 rodada=$(admin -X POST "$HUB/reconciliacao" -d '{"nome": "CI"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
 for _ in $(seq 1 60); do
-  [ "$(curl -sf "$HUB/reconciliacao/$rodada" | python3 -c "import json,sys; print(json.load(sys.stdin)['situacao'])")" = "concluida" ] && break
+  [ "$(curl -sf -H "$ADM" "$HUB/reconciliacao/$rodada" | python3 -c "import json,sys; print(json.load(sys.stdin)['situacao'])")" = "concluida" ] && break
   sleep 1
 done
-pendente=$(curl -sf "$HUB/reconciliacao/$rodada" | python3 -c "
+pendente=$(curl -sf -H "$ADM" "$HUB/reconciliacao/$rodada" | python3 -c "
 import json, sys
 r = json.load(sys.stdin)
 assert r['situacao'] == 'concluida', r
@@ -164,11 +168,10 @@ contem "$LOJA/" "18 em estoque"
 echo "10c. Aprovado por CI: a loja foi para 20 - 2 pedidos em aberto = 18"
 
 # --- 11. painel de saúde ----------------------------------------------------------------
-JAR=$(mktemp)
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$HUB/painel")" = "303" ]  # sem login: vai entrar
 curl -sf -o /dev/null -c "$JAR" -X POST "$HUB/painel/entrar" --data-urlencode "token=$ADMIN_TOKEN"
 painel=$(curl -sf -b "$JAR" "$HUB/painel")
-descartados=$(curl -sf "$HUB/webhooks/resumo" | python3 -c "import json,sys; print(json.load(sys.stdin)['descartados_por_duplicidade'])")
+descartados=$(curl -sf -H "$ADM" "$HUB/webhooks/resumo" | python3 -c "import json,sys; print(json.load(sys.stdin)['descartados_por_duplicidade'])")
 echo "$painel" | grep -q "Descartados por duplicidade</span><strong>$descartados</strong>"
 CSRF=$(echo "$painel" | grep -o 'name="csrf" value="[0-9a-f]*"' | head -1 | cut -d'"' -f4)
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST "$HUB/painel/caos/limite")" = "403" ]
