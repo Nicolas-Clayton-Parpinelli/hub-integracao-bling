@@ -39,6 +39,16 @@ def executar_enviar_pedido(r: fila.Reivindicada) -> None:
         trabalho.commit()
 
 
+def executar_cancelar_no_erp(r: fila.Reivindicada) -> None:
+    engine = get_engine()
+    with Session(engine) as trabalho, Session(engine) as sessao_erp:
+        pedido = trabalho.get(Pedido, r.pedido_id)
+        if pedido is None:
+            return
+        servico.cancelar_no_erp(trabalho, pedido, criar_erp_client(sessao_erp))
+        trabalho.commit()
+
+
 def _executar_por_chave(acao):
     """Executor das tarefas de releitura: a chave diz o recurso (ex.: 'estoque:7')."""
 
@@ -107,6 +117,7 @@ EXECUTORES = {
     recebimento.TAREFA_ATUALIZAR_PEDIDO: _executar_por_chave(processamento.atualizar_pedido),
     TAREFA_RECALCULAR_ESTOQUE: executar_recalcular_estoque,
     TAREFA_RECALCULAR_PRECO: executar_recalcular_preco,
+    servico.TAREFA_CANCELAR_NO_ERP: executar_cancelar_no_erp,
     reconciliacao.TAREFA_RECONCILIAR: executar_reconciliar,
     reconciliacao.TAREFA_RECONCILIAR_SKU: executar_reconciliar_sku,
 }

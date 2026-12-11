@@ -116,11 +116,20 @@ def ver_pedido(request: Request, codigo: str, session: SessionDep):
     )
 
 
+@app.post("/pedidos/{codigo}/cancelar")
+def cancelar_pedido(request: Request, codigo: str, session: SessionDep):
+    pedido = _pedido_pelo_codigo(session, codigo)
+    if pedido is None:
+        raise HTTPException(404, "Pedido não encontrado")
+    servico.cancelar(session, pedido)
+    return RedirectResponse(f"{_base(request)}/pedidos/{pedido.codigo}", status_code=303)
+
+
 @app.post("/pedidos/{codigo}/reenviar")
 def reenviar(request: Request, codigo: str, session: SessionDep):
     pedido = _pedido_pelo_codigo(session, codigo)
     if pedido is None:
         raise HTTPException(404, "Pedido não encontrado")
-    if pedido.envio_hub != "enviado":
+    if pedido.envio_hub != "enviado" and pedido.cancelado_em is None:
         servico.enviar_ao_hub(session, pedido)
     return RedirectResponse(f"{_base(request)}/pedidos/{pedido.codigo}", status_code=303)
