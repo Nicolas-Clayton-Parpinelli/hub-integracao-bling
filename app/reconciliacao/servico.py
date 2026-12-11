@@ -176,6 +176,11 @@ def _origem_provavel(session: Session, sku: str, saldo: Decimal, loja_estoque: i
     return "desconhecida"
 
 
+def _numero(valor) -> str:
+    """20.0 -> "20"; 2.50 -> "2.5" (o saldo do ERP vem decimal, a loja conta inteiros)."""
+    return format(Decimal(str(valor)).normalize(), "f")
+
+
 def _conferir_estoque(session, erp, loja, sku, erp_id, produto_loja) -> _Achado | None:
     if _recalculo_na_fila(
         session, TAREFA_RECALCULAR_ESTOQUE, [chave_estoque_sku(sku), chave_estoque_id(erp_id)]
@@ -190,7 +195,7 @@ def _conferir_estoque(session, erp, loja, sku, erp_id, produto_loja) -> _Achado 
     pend = int(produto_loja.get("pendentes_hub", 0))
     esperado_loja = max(0, esperado_hub - pend)
     na_loja = int(produto_loja["estoque"])
-    conta = f"ERP {saldo} − reservas {reservas} − vendas ainda não entregues {pend}"
+    conta = f"ERP {_numero(saldo)} − reservas {reservas} − vendas ainda não entregues {pend}"
     if na_loja == esperado_loja:
         _resolver_antigas(session, sku, "estoque", f"bateu na rodada: {conta} = {esperado_loja}")
         return None

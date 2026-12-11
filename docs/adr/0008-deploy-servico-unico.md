@@ -1,6 +1,8 @@
-# ADR 0008: deploy de demonstração em um único serviço grátis
+# ADR 0008: Deploy de demonstração em um único serviço grátis
 
-**Status:** aceito (etapa 9)
+- **Status:** aceita
+- **Data:** 10/12/2026
+- **Etapa:** 9
 
 ## Contexto
 

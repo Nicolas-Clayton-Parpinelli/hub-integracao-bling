@@ -43,7 +43,7 @@ def _tarefa(t: Tarefa) -> dict:
 
 @router.get("")
 def resumo(session: SessionDep, _: Admin):
-    """Tamanho da fila por situação (vai para o painel de saúde na etapa 8)."""
+    """Tamanho da fila por situação."""
     contagem = dict(
         session.execute(select(Tarefa.status, func.count()).group_by(Tarefa.status)).all()
     )

@@ -2,6 +2,7 @@
 
 - **Status:** aceita
 - **Data:** 05/12/2026
+- **Etapa:** 4
 
 ## Contexto
 
@@ -33,9 +34,12 @@ Tabela `tarefas` no PostgreSQL que o hub já usa, com:
 
 ## Deploy (etapa 9)
 
+> Texto corrigido na etapa 10: a primeira versão dizia que a thread seria ligada por uma variável de ambiente, o que não foi feito.
+
 O plano gratuito do Render não oferece *background worker*: só serviço web, PostgreSQL e Key Value
 são gratuitos, e o worker começa no plano pago. Para manter o custo zero, no deploy o laço do worker
-vai rodar **como uma thread dentro do próprio serviço web**, ligada por uma variável de ambiente.
+roda **como uma thread dentro do próprio serviço web** (`app/tudo_em_um.py`, ADR 0008), sempre que
+o serviço único sobe; no `docker-compose.yml` ele continua sendo um processo separado.
 Continua sendo um único worker, então as garantias acima e o limite de 3 req/s não mudam.
 Contra: o serviço web gratuito dorme depois de 15 minutos sem acesso, e a fila só anda quando ele
 acorda. Num deploy pago, o worker volta a ser um processo separado, como no `docker-compose.yml`.

@@ -58,7 +58,8 @@
       <tr><th>SKU</th><th>Campo</th><th>O que aconteceu</th><th>Quem</th><th>Quando</th></tr>
       {% for d in recentes %}
       <tr><td class="mono">{{ d.sku }}</td><td>{{ d.campo }}</td>
-          <td>{{ d.acao | replace("_", " ") }} <span class="suave">({{ d.valor_loja }} → {{ d.valor_esperado }})</span></td>
+          <td>{% if d.acao == "em_andamento" %}conferida depois <span class="suave">(havia recálculo na fila)</span>
+              {% else %}{{ d.acao | replace("_", " ") }}{% if d.valor_loja or d.valor_esperado %} <span class="suave">({{ d.valor_loja or "—" }} → {{ d.valor_esperado or "—" }})</span>{% endif %}{% endif %}</td>
           <td>{{ d.decidido_por or "—" }}</td><td>{{ (d.decidido_em or d.criada_em) | hora }}</td></tr>
       {% else %}<tr><td colspan="5" class="suave">Nada ainda.</td></tr>{% endfor %}
     </table>
