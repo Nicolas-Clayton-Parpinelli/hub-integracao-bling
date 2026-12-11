@@ -183,7 +183,9 @@ def _conferir_estoque(session, erp, loja, sku, erp_id, produto_loja) -> _Achado 
     ):
         # Uma mudança explicada já está a caminho: comparar agora daria falso alarme.
         return _Achado("estoque", "em_andamento", detalhe="havia recálculo na fila; nada decidido")
-    calculado_em = session.scalar(select(func.now()))
+    calculado_em = session.scalar(
+        select(func.clock_timestamp())
+    )  # agora, não o início da transação
     reservas = sincronizacao.reservas_do_sku(session, erp, sku)  # antes do saldo: erra para menos
     saldos = erp.obter_saldos([erp_id])
     saldo = saldos[0].saldo_virtual if saldos else Decimal(0)

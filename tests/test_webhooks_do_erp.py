@@ -123,10 +123,12 @@ def test_evento_sem_tratamento_responde_2xx_e_fica_ignorado(session, erp, evento
     assert _contar(Tarefa) == 0
 
 
-def test_aviso_do_bling_falso_com_o_bling_real_ativo_e_ignorado(session, erp):
+def test_com_o_bling_real_a_rota_do_simulador_nao_existe(session, erp):
+    """O segredo do simulador é público (padrão no repositório): com o Bling real, um aviso
+    assinado com ele não pode nem ser gravado no banco (juiz de segurança, rodada 2)."""
     r = postar(envelope(), provider="bling-falso", segredo=get_settings().mock_bling_client_secret)
-    assert r.status_code == 200 and r.json()["status"] == "ignorado"
-    assert "ERP ativo" in _evento("ev-1").detalhe
+    assert r.status_code == 404
+    assert _contar(WebhookEvento) == 0
 
 
 def test_provider_desconhecido_da_404(session, erp):

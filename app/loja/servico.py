@@ -56,7 +56,10 @@ def fechar_pedido(
     produtos = {
         p.sku: p
         for p in session.scalars(
-            select(LojaProduto).where(LojaProduto.sku.in_(quantidades)).with_for_update()
+            select(LojaProduto)
+            .where(LojaProduto.sku.in_(quantidades))
+            .order_by(LojaProduto.sku)  # trava sempre na mesma ordem: sem deadlock
+            .with_for_update()
         )
     }
     pedido = LojaPedido(
@@ -115,7 +118,7 @@ def enviar_ao_hub(session: Session, pedido: LojaPedido, transport=None) -> None:
     try:
         with httpx2.Client(transport=transport, timeout=15) as client:
             resp = client.post(s.hub_webhook_url, content=corpo, headers=headers)
-        ok = resp.status_code in (200, 202, 404)  # 404: o pedido nunca chegou ao hub
+        ok = resp.status_code in (200, 202)  # 404 aqui é endereço errado: fica para reenviar
         if not ok:
             log.warning("Hub recusou o pedido %s: HTTP %s", pedido.numero, resp.status_code)
     except httpx2.TransportError as exc:
@@ -124,7 +127,9 @@ def enviar_ao_hub(session: Session, pedido: LojaPedido, transport=None) -> None:
     if ok:
         pedido.envio_hub = "enviado"
         pedido.hub_pedido_id = resp.json().get("pedido_id")
-        pedido.confirmado_hub_em = func.now()
+        # clock_timestamp(): o instante da confirmação. now() seria o início da transação,
+        # e o pedido pareceria confirmado antes de um cálculo que não o contou.
+        pedido.confirmado_hub_em = func.clock_timestamp()
     else:
         pedido.envio_hub = "falha_envio"
     session.commit()
@@ -157,7 +162,7 @@ def cancelar(session: Session, pedido: LojaPedido) -> None:
     session.refresh(pedido, with_for_update={"key_share": True})
     if pedido.cancelado_em is None:
         pedido.cancelado_em = func.now()
-        for item in pedido.itens:
+        for item in sorted(pedido.itens, key=lambda i: i.sku):  # mesma ordem do checkout
             produto = session.scalars(
                 select(LojaProduto).where(LojaProduto.sku == item.sku).with_for_update()
             ).first()

@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import httpx2
 
+from app import http_compartilhado
 from app.config import get_settings
 from app.erp.base import (
     Cliente,
@@ -67,11 +68,13 @@ class BlingClient(ErpClient):
         self._obter_token = obter_token
         self._limitador = limitador or LIMITADOR_DO_PROCESSO
         self._provider = get_settings().erp().provider
-        self._http = httpx2.Client(
-            base_url=get_settings().erp().api_url,
-            transport=transport,
-            timeout=get_settings().erp_timeout_s,
-        )
+        s = get_settings()
+        if transport is None:
+            self._http = http_compartilhado.cliente(s.erp().api_url, s.erp_timeout_s)
+        else:
+            self._http = httpx2.Client(
+                base_url=s.erp().api_url, transport=transport, timeout=s.erp_timeout_s
+            )
 
     def _get(self, caminho: str, params=None) -> dict:
         return self._requisitar("GET", caminho, params=params)

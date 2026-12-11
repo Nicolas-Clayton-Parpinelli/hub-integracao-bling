@@ -22,7 +22,7 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.routing import Mount
 
-from app.config import get_settings
+from app.config import conferir_producao, get_settings
 from app.db import get_engine
 from app.erp import bling_oauth, token_store
 from app.fila import worker
@@ -33,16 +33,6 @@ from app.mock_bling import main as bling_falso
 from app.protecao import Protecao
 
 log = logging.getLogger("tudo_em_um")
-
-
-def conferir_producao() -> None:
-    """Em produção, não sobe com segredo fraco, cookie sem HTTPS ou banco local."""
-    s = get_settings()
-    if s.ambiente != "producao":
-        return
-    problemas = s.problemas_de_producao()
-    if problemas:
-        raise RuntimeError("Configuração insegura para a internet: " + "; ".join(problemas))
 
 
 # Tudo que descreve o "mundo" da demonstração. As métricas ficam: são do hub, não do mundo.

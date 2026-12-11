@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.config import conferir_producao, get_settings
 from app.db import database_is_up, get_engine
 from app.logs import configurar_logs, silenciar_health
 from app.metricas import MedirApi, descarregar_em_segundo_plano
@@ -20,6 +20,7 @@ from app.routes import bling_auth, estoque, fila, pedidos, reconciliacao, webhoo
 
 @asynccontextmanager
 async def ciclo_de_vida(_app: FastAPI):
+    conferir_producao()  # também quando o hub sobe sozinho (Dockerfile), não só no serviço único
     parar = threading.Event()
     descarga = descarregar_em_segundo_plano(parar)
     yield

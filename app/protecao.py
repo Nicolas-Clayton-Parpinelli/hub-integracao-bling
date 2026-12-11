@@ -9,6 +9,7 @@ Tudo em memória, por processo: serve para um serviço único (ADR 0008). Com v�
 o limite viraria por instância; aí o certo é o limitador na borda (proxy/CDN).
 """
 
+import ipaddress
 import threading
 import time
 from collections import defaultdict, deque
@@ -17,8 +18,13 @@ from app.config import get_settings
 
 LIMITE_CORPO_BYTES = 256 * 1024
 
-# (método, prefixo do caminho) -> (requisições, janela em segundos)
+# (método, caminho) -> (requisições, janela em segundos). Caminho terminado em "/" vale como
+# prefixo. As ações do painel entram aqui porque o visitante da demonstração pode clicá-las
+# sem senha: sem limite, um script lotaria as threads e derrubaria a demo (juiz 4, rodada 2).
 LIMITES = {
+    ("POST", "/painel/demo/"): (6, 60),
+    ("POST", "/painel/caos/"): (10, 60),
+    ("POST", "/painel/reconciliacao/rodar"): (5, 60),
     ("POST", "/loja/checkout"): (10, 60),
     ("POST", "/checkout"): (10, 60),  # loja sem prefixo (compose)
     ("POST", "/painel/entrar"): (10, 60),
@@ -27,14 +33,40 @@ LIMITES = {
 }
 
 
+def _cabecalho(scope, nome: bytes) -> str | None:
+    for chave, valor in scope.get("headers", []):
+        if chave == nome:
+            return valor.decode("latin-1").strip()
+    return None
+
+
+def _publico(texto: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(texto)
+    except ValueError:
+        return False
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved)
+
+
 def ip_do_cliente(scope) -> str:
-    """No Render, o IP real vem no X-Forwarded-For (o primeiro da lista, posto pelo proxy).
-    Só confia no cabeçalho com CONFIAR_X_FORWARDED_FOR=true: sem proxy na frente, qualquer
-    um forjaria o IP e escaparia do limite."""
+    """IP de quem chamou, para o limite de requisições.
+
+    Sem proxy na frente (CONFIAR_X_FORWARDED_FOR=false), vale só o IP da conexão: qualquer
+    cabeçalho seria forjável. Atrás do Render, que fica atrás da Cloudflare:
+    1. `True-Client-IP`, que a Cloudflare preenche e sobrescreve (o cliente não forja);
+    2. se faltar, o `X-Forwarded-For` lido da direita para a esquerda. O Render só ACRESCENTA
+       ao cabeçalho, então o primeiro item é o que o cliente quiser; o último IP público é o
+       que um proxy nosso viu.
+    """
     if get_settings().confiar_x_forwarded_for:
-        for nome, valor in scope.get("headers", []):
-            if nome == b"x-forwarded-for":
-                return valor.decode("latin-1").split(",")[0].strip()
+        real = _cabecalho(scope, b"true-client-ip")
+        if real and _publico(real):
+            return real
+        cadeia = _cabecalho(scope, b"x-forwarded-for")
+        if cadeia:
+            for item in reversed([i.strip() for i in cadeia.split(",")]):
+                if _publico(item):
+                    return item
     cliente = scope.get("client")
     return cliente[0] if cliente else "desconhecido"
 
@@ -107,7 +139,8 @@ class Protecao:
         caminho, metodo = scope["path"], scope["method"]
 
         for (m, prefixo), (maximo, janela) in LIMITES.items():
-            if metodo == m and caminho == prefixo:
+            casa = caminho.startswith(prefixo) if prefixo.endswith("/") else caminho == prefixo
+            if metodo == m and casa:
                 if not LIMITADOR.permitir((ip_do_cliente(scope), m, prefixo), maximo, janela):
                     return await _responder(send, 429, "Muitas tentativas. Espere um minuto.")
                 break

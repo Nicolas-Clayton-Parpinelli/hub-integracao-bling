@@ -136,7 +136,9 @@ def recalcular_estoque(session: Session, erp: ErpClient, loja: LojaClient, sku: 
     # Ordem importa (juiz 8, etapa 10): instante, reservas e só depois o saldo. Se um pedido
     # for faturado no meio, ele sai das reservas e também do saldo: a conta erra para menos.
     # Na ordem inversa, ele saía das reservas sem ter saído do saldo lido: erro para mais.
-    calculado_em = session.scalar(select(func.now()))
+    calculado_em = session.scalar(
+        select(func.clock_timestamp())
+    )  # agora, não o início da transação
     reservas = reservas_do_sku(session, erp, sku)
     saldos = erp.obter_saldos([erp_id])
     saldo = saldos[0].saldo_virtual if saldos else Decimal(0)

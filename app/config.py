@@ -163,3 +163,14 @@ class ErpEndpoints:
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def conferir_producao() -> None:
+    """Em produção (AMBIENTE=producao), não sobe com segredo fraco, cookie sem HTTPS ou banco
+    local. Roda na subida de todo ponto de entrada: hub, worker e serviço único."""
+    s = get_settings()
+    if s.ambiente != "producao":
+        return
+    problemas = s.problemas_de_producao()
+    if problemas:
+        raise RuntimeError("Configuração insegura para a internet: " + "; ".join(problemas))

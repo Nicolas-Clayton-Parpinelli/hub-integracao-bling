@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import httpx2
 
+from app import http_compartilhado
 from app.config import get_settings
 from app.metricas import Cronometro, normalizar_caminho
 from app.pedidos.assinatura import assinar
@@ -28,7 +29,10 @@ class LojaClient:
     def __init__(self, transport: httpx2.BaseTransport | None = None):
         s = get_settings()
         self._segredo = s.loja_webhook_secret
-        self._http = httpx2.Client(base_url=s.loja_api_url, transport=transport, timeout=15)
+        if transport is None:
+            self._http = http_compartilhado.cliente(s.loja_api_url, 15)
+        else:
+            self._http = httpx2.Client(base_url=s.loja_api_url, transport=transport, timeout=15)
 
     def _requisitar(
         self, metodo: str, rota: str, dados: dict | None = None, rotulo: str | None = None

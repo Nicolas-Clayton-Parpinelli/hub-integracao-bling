@@ -186,3 +186,13 @@ def test_pedido_cancelado_nao_vai_mais_ao_hub(loja):
     c.post(f"/pedidos/{pedido.codigo}/reenviar")
     assert len(hub.recebidos) == enviados  # reenviar não manda pedido cancelado
     assert loja_api._pendentes_hub(session, "TESTE-CANECA") == 0  # não desconta da vitrine
+
+
+@pytest.mark.parametrize("status", [404, 401, 500])
+def test_pedido_que_o_hub_nao_aceitou_fica_para_reenviar(loja, status):
+    """Com HUB_WEBHOOK_URL errada o hub responde 404: o pedido não pode virar "enviado"."""
+    c, hub, session = loja
+    hub.status = status
+    c.post("/checkout", data={"qtd_TESTE-CANECA": "1", "nome": "Ana"})
+    session.expire_all()
+    assert session.query(LojaPedido).one().envio_hub == "falha_envio"
