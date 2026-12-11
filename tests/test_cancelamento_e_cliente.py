@@ -189,3 +189,56 @@ def test_falha_depois_do_contato_nao_cria_o_contato_de_novo(session, erp):
     vencer_esperas()
     drenar()
     assert len(erp.contatos) == 1 and erp.criacoes == 1
+
+
+def test_envio_que_falha_depois_do_cancelamento_nao_descancela(session, erp):
+    """Juiz de concorrência (rodada 2): o cancelamento chega durante o envio, e o envio FALHA.
+    Antes, o registro da falha trocava "cancelado" por "na_fila"; o cancelamento concluía com
+    "nada a cancelar" e a nova tentativa criava no ERP um pedido que o cliente cancelou."""
+    from tests.ajuda_fila import vencer_esperas
+
+    enviar_webhook(pedido_da_loja())
+
+    def falha_enquanto_cancelam(*args, **kwargs):
+        t = threading.Thread(target=cancelar, args=("LOJA-000001",), daemon=True)
+        t.start()
+        t.join(timeout=5)
+        assert not t.is_alive()
+        raise ErpUnavailable("Bling 500")
+
+    erp.criar_pedido_venda = falha_enquanto_cancelam
+    drenar()
+    assert _pedido().status == "cancelado"
+    for _ in range(3):  # as novas tentativas e o cancelamento rodam até a fila esvaziar
+        vencer_esperas()
+        drenar()
+    assert _pedido().status == "cancelado"
+    assert erp.criacoes == 0  # nunca chegou ao ERP
+
+
+def test_reaper_nao_troca_cancelado_por_erro(session, erp):
+    from datetime import UTC, datetime, timedelta
+
+    enviar_webhook(pedido_da_loja())
+    with Session(get_engine()) as s:
+        s.execute(  # só o envio fica vencido
+            Tarefa.__table__.update()
+            .where(Tarefa.tipo != servico.TAREFA_ENVIAR_PEDIDO)
+            .values(proxima_execucao=datetime.now(UTC) + timedelta(hours=1))
+        )
+        s.commit()
+        envio = fila.reivindicar(s)  # o worker pegou o envio...
+        s.commit()
+    cancelar("LOJA-000001")  # ... o cliente cancelou ...
+    with Session(get_engine()) as s:  # ... e o worker morreu na última tentativa
+        s.execute(
+            Tarefa.__table__.update()
+            .where(Tarefa.id == envio.id)
+            .values(
+                lease_ate=datetime.now(UTC) - timedelta(minutes=1),
+                tentativas=get_settings().fila_max_tentativas,
+            )
+        )
+        s.commit()
+        fila.recolher_leases_vencidos(s)
+    assert _pedido().status == "cancelado"

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import metricas, retencao
 from app.canal.loja import CanalError, criar_loja_client
-from app.config import get_settings
+from app.config import conferir_producao, get_settings
 from app.db import get_engine
 from app.erp.factory import criar_erp_client
 from app.estoque import sincronizacao
@@ -135,7 +135,14 @@ def _registrar_falha(r: fila.Reivindicada, exc: Exception) -> None:
             s.rollback()
             return
         pedido = s.get(Pedido, r.pedido_id) if r.pedido_id else None
-        if pedido is not None and pedido.status != "enviado" and decisao.status in STATUS_DO_PEDIDO:
+        # "cancelado" também é final: se o envio falhar depois do cancelamento, a nova tentativa
+        # tem de achar o pedido ainda cancelado (e não criá-lo no ERP).
+        finais = ("enviado", "cancelado")
+        if (
+            pedido is not None
+            and pedido.status not in finais
+            and decisao.status in STATUS_DO_PEDIDO
+        ):
             pedido.status = STATUS_DO_PEDIDO[decisao.status]
             pedido.ultimo_erro = str(exc)
             if decisao.status == "pendente":
@@ -225,6 +232,7 @@ def rodar(parar: threading.Event) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    conferir_producao()
     parar = threading.Event()
     # SIGTERM (docker stop) termina a tarefa atual e sai, sem largar nada pela metade.
     signal.signal(signal.SIGTERM, lambda *_: parar.set())

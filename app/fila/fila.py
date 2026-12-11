@@ -62,8 +62,14 @@ def calcular_espera(tentativa: int, tipo_erro: str, sorteio: random.Random = _so
     return espera
 
 
+# Tipos que andam na frente: um pedido pago não espera a reconciliação de mil SKUs
+# (juízes 3 e 12, rodada 2). Dentro de cada grupo, a ordem continua a de vencimento.
+TIPOS_URGENTES = ("enviar_pedido", "cancelar_pedido_no_erp")
+
+
 def reivindicar(session: Session) -> Reivindicada | None:
-    """Pega a próxima tarefa vencida. SKIP LOCKED: dois workers nunca pegam a mesma."""
+    """Pega a próxima tarefa vencida: primeiro as urgentes, depois por vencimento.
+    SKIP LOCKED: dois workers nunca pegam a mesma."""
     lease = timedelta(seconds=get_settings().fila_lease_s)
     linha = session.execute(
         text(
@@ -77,13 +83,13 @@ def reivindicar(session: Session) -> Reivindicada | None:
              WHERE id = (
                    SELECT id FROM tarefas
                     WHERE status = 'pendente' AND proxima_execucao <= now()
-                    ORDER BY proxima_execucao, id
+                    ORDER BY tipo = ANY(:urgentes) DESC, proxima_execucao, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 1)
          RETURNING id, tipo, pedido_id, tentativas, execucao, chave
             """
         ),
-        {"lease": lease},
+        {"lease": lease, "urgentes": list(TIPOS_URGENTES)},
     ).first()
     session.commit()
     if linha is None:
@@ -140,7 +146,10 @@ def recolher_leases_vencidos(session: Session) -> list[int]:
             if tarefa.pedido_id:
                 session.execute(
                     update(Pedido)
-                    .where(Pedido.id == tarefa.pedido_id, Pedido.status != "enviado")
+                    .where(
+                        Pedido.id == tarefa.pedido_id,
+                        Pedido.status.notin_(FINAIS),
+                    )
                     .values(status="erro", ultimo_erro=tarefa.ultimo_erro)
                 )
             continue
@@ -166,6 +175,10 @@ def concluir(session: Session, r: Reivindicada) -> bool:
         return False
     tarefa.status, tarefa.lease_ate, tarefa.ultimo_erro = "concluida", None, None
     return True
+
+
+# Status do pedido que nenhuma falha de envio pode desfazer.
+FINAIS = ("enviado", "cancelado")
 
 
 @dataclass(frozen=True)

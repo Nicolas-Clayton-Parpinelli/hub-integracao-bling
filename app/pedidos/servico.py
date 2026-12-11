@@ -74,7 +74,7 @@ def registrar_pedido_da_loja(session: Session, dados: PedidoLoja) -> tuple[Pedid
     fila.enfileirar(session, TAREFA_ENVIAR_PEDIDO, pedido.id)
     # A venda muda o disponível desses SKUs: recalcula (agrupa se já houver um esperando).
     # Isto também fecha a corrida em que um cálculo antigo chega à loja depois da venda.
-    for sku in {i.sku for i in dados.itens}:
+    for sku in sorted({i.sku for i in dados.itens}):  # ordem fixa: sem deadlock entre pedidos
         fila.enfileirar(session, TAREFA_RECALCULAR_ESTOQUE, chave=chave_estoque_sku(sku))
     return pedido, True
 
@@ -248,7 +248,7 @@ def cancelar_pedido_da_loja(session: Session, id_externo: str) -> tuple[Pedido, 
         .values(status="concluida", ultimo_erro="pedido cancelado na loja")
     )
     fila.enfileirar(session, TAREFA_CANCELAR_NO_ERP, pedido.id)
-    for sku in {i["sku"] for i in pedido.itens}:
+    for sku in sorted({i["sku"] for i in pedido.itens}):
         fila.enfileirar(session, TAREFA_RECALCULAR_ESTOQUE, chave=chave_estoque_sku(sku))
     return pedido, True
 

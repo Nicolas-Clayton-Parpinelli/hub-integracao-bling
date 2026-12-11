@@ -121,7 +121,7 @@ def test_configuracao_forte_passa():
 def test_configuracao_fraca_e_recusada(campo, valor, trecho, monkeypatch):
     fraca = _producao(**{campo: valor})
     assert any(trecho in p for p in fraca.problemas_de_producao())
-    monkeypatch.setattr(tudo_em_um, "get_settings", lambda: fraca)
+    monkeypatch.setattr("app.config.get_settings", lambda: fraca)
     with pytest.raises(RuntimeError, match=trecho):
         tudo_em_um.conferir_producao()
 

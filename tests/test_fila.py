@@ -374,3 +374,36 @@ def test_reaper_manda_para_mortos_quem_esgotou_as_tentativas(session):
         s.commit()
         f.recolher_leases_vencidos(s)
         assert s.get(Tarefa, r.id).status == "morta"
+
+
+def test_pedido_novo_passa_na_frente_da_reconciliacao(session):
+    """Com mil SKUs na rodada, um pedido pago esperava todos (juízes 3 e 12, rodada 2)."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy.orm import Session
+
+    from app.db import get_engine
+    from app.fila import fila
+    from app.models import Tarefa
+    from app.pedidos import servico
+    from app.reconciliacao import servico as reconciliacao
+    from tests.ajuda_fila import enviar_webhook, pedido_da_loja
+
+    assert set(fila.TIPOS_URGENTES) == {
+        servico.TAREFA_ENVIAR_PEDIDO,
+        servico.TAREFA_CANCELAR_NO_ERP,
+    }
+    with Session(get_engine()) as s:
+        for n in range(20):
+            fila.enfileirar(
+                s, reconciliacao.TAREFA_RECONCILIAR_SKU, chave=f"reconciliacao:1:SKU{n}"
+            )
+        s.execute(  # todas vencidas há mais tempo que o pedido
+            Tarefa.__table__.update().values(
+                proxima_execucao=datetime.now(UTC) - timedelta(hours=1)
+            )
+        )
+        s.commit()
+    enviar_webhook(pedido_da_loja())
+    with Session(get_engine()) as s:
+        assert fila.reivindicar(s).tipo == servico.TAREFA_ENVIAR_PEDIDO

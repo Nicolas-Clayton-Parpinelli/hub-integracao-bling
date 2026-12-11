@@ -138,8 +138,12 @@ qual.
 - **Deploy:** o Render não publica sozinho (autoDeploy desligado). Depois do merge no `main`, use
   **Manual Deploy → Deploy latest commit**. As migrações rodam na subida (`alembic upgrade head`).
 - **Conferir:** `/health` responde `ok`, `/saude` não está em "problema", e a loja lista o catálogo.
-- **Voltar atrás:** em Deploys, escolha o deploy anterior e clique em **Rollback**. As migrações são
-  só aditivas (colunas e índices novos), então o código anterior roda no banco novo.
+- **Voltar atrás:** em Deploys, escolha o deploy anterior e clique em **Rollback**. Isso só funciona
+  se **nenhuma migração nova** entrou entre os dois deploys. O comando de subida roda
+  `alembic upgrade head`, e o código antigo não conhece a revisão nova do banco, então o serviço
+  não sobe. Algumas migrações também criam colunas obrigatórias que o código antigo não preenche
+  (a 0009, por exemplo). Se houve migração, corrija para frente com um novo deploy. Para descobrir:
+  `git diff --stat <commit antigo> <commit novo> -- migrations/`.
 
 ## 9. Banco cheio ou lento
 

@@ -27,6 +27,10 @@ services:
   bling-falso:
     build: .
     command: ["uvicorn", "app.mock_bling.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    # Mesmo .env do hub: se você trocar MOCK_BLING_CLIENT_SECRET lá, o simulador usa o mesmo.
+    env_file:
+      - path: .env
+        required: false
     environment:
       # Avisos (webhooks) vão para o hub. Com ERP_BACKEND=real o hub só registra e ignora.
       MOCK_BLING_WEBHOOK_URL: http://api:8000/webhooks/bling-falso

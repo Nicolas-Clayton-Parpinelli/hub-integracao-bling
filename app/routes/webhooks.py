@@ -5,6 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_engine, get_session
 from app.models import WebhookEvento
 from app.routes.fila import Admin
@@ -33,6 +34,10 @@ async def receber_do_erp(provider: str, request: Request):
     """Avisos do Bling (real em /webhooks/bling, simulador em /webhooks/bling-falso).
     Só grava e enfileira: responde em milissegundos, longe do limite de 5 s do Bling."""
     if provider not in recebimento.PROVIDERS:
+        raise HTTPException(404, "Provider desconhecido")
+    if provider == "bling-falso" and get_settings().erp_backend != "mock":
+        # Com o Bling real, o simulador não existe: o segredo dele (padrão no repositório)
+        # não pode servir para gravar avisos no banco.
         raise HTTPException(404, "Provider desconhecido")
     corpo = await request.body()  # bytes crus: a assinatura é sobre eles
     cabecalho = request.headers.get(recebimento.CABECALHO_ASSINATURA, "")

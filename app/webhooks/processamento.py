@@ -63,7 +63,7 @@ def atualizar_pedido(session: Session, erp: ErpClient, erp_pedido_id: int) -> st
         registrar_evento(session, pedido, tipo, f"Aviso do ERP (situação {situacao})")
         detalhe = f"Linha do tempo do pedido {pedido.id} atualizada"
     # A situação decide se o pedido ainda reserva estoque: recalcula os SKUs dele.
-    for sku in {i["sku"] for i in pedido.itens}:
+    for sku in sorted({i["sku"] for i in pedido.itens}):  # ordem fixa: sem deadlock
         fila.enfileirar(session, TAREFA_RECALCULAR_ESTOQUE, chave=chave_estoque_sku(sku))
     concluir_avisos(session, avisos, "processado", detalhe)
     return detalhe
