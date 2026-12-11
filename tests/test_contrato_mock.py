@@ -27,7 +27,9 @@ def ambiente(session, monkeypatch):
     s = get_settings()
     monkeypatch.setattr(s, "erp_backend", "mock")
     monkeypatch.setattr(s, "mock_bling_url_interna", "http://testserver")
-    mock.app.state.estado = Estado(semente=1)
+    # Sem o limite de 3 req/s: aqui se testa o formato das respostas, não o ritmo das chamadas
+    # (o 429 tem testes próprios). Com o limite, a máquina do CI às vezes fazia 4 chamadas em 1 s.
+    mock.app.state.estado = Estado(semente=1, limite_por_segundo=1000)
     navegador = TestClient(mock.app, follow_redirects=False)
     transporte = navegador._transport
 
