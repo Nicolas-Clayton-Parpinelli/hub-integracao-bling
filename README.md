@@ -203,24 +203,27 @@ os nomes de clientes mascarados.
 
 ## Como foi feito
 
-Este projeto foi feito por mim, Nicolas Parpinelli, com o **Claude (IA da Anthropic)** como par de
-programação. A maior parte do código foi escrita pelo Claude, sob a minha direção.
+**Eu não escrevi o código.** O código foi escrito pelo **Claude (IA da Anthropic)**. A estruturação
+do projeto e a aprovação de tudo o que entrou foram minhas, Nicolas Parpinelli.
 
-O meu papel:
+O que foi meu:
 
-- **Escopo e plano:** escolhi o problema, escrevi o plano com as 10 etapas, as regras do projeto
-  (custo zero, Docker, uma branch e um PR por etapa) e os critérios de pronto de cada etapa.
-- **Decisões:** decidi o que entrava e o que ficava como limitação, por exemplo cancelamento e
-  cliente existente dentro, frete e desconto fora, e visitante só leitura no painel.
-- **Bling real:** criei o aplicativo na conta de teste do Bling, fiz o login OAuth2 de verdade,
-  configurei as transições de estoque e gravei as respostas que viraram testes de contrato.
-- **Revisão e integração:** revisei e fiz o merge de cada PR, rodei o projeto no Docker na minha
-  máquina e montei o deploy (Supabase e Render).
-- **Avaliação:** submeti o projeto a uma banca de 12 avaliações independentes, também feitas com IA,
-  e priorizei as correções.
+- **Estrutura do projeto:** escolhi o problema, escrevi o plano com as 10 etapas e defini as regras
+  (custo zero, Docker, uma branch e um PR por etapa) e o que contava como pronto em cada etapa.
+- **Aprovação:** nada entrou sem passar por mim. Li e reli cada entrega, aceitei o que era bom para
+  o sistema, recusei o que era ruim e aprovei cada PR antes do merge.
+- **Decisões de escopo:** decidi o que entrava e o que ficava como limitação. Por exemplo,
+  cancelamento e cliente existente entraram; frete e desconto ficaram de fora; o visitante só
+  lê no painel.
+- **Avaliação:** o projeto passou por duas bancas de 12 avaliações independentes, também feitas
+  com IA. Das críticas, entraram as que eu concordei depois de ler; as que eu não concordei
+  ficaram de fora.
+- **Bling real e deploy:** criei o aplicativo na conta de teste do Bling, fiz o login OAuth2 de
+  verdade, configurei as transições de estoque, rodei o projeto no Docker na minha máquina e montei
+  o deploy (Supabase e Render).
 
-Usar IA não dispensa entender o que foi entregue. As decisões estão nos ADRs, e cada correção chegou
-com um teste que falha sem ela.
+As decisões e o porquê de cada uma estão nos ADRs, e cada correção chegou com um teste que falha
+sem ela.
 
 ## Licença
 
