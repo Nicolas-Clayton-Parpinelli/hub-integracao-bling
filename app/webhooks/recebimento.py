@@ -27,6 +27,7 @@ from app.estoque.chaves import (
     chave_preco_id,
 )
 from app.fila import fila
+from app.fila.chaves import chave_pedido
 from app.models import ProdutoErp, WebhookEvento
 
 PROVIDERS = ("bling", "bling-falso")
@@ -80,7 +81,7 @@ def _alvo(session: Session, evento: str, dados: dict) -> tuple[str, str] | None:
         pid = dados.get("id")
         if not pid:
             raise SemIdDoRecurso(f"'{evento}' sem 'data.id'")
-        return TAREFA_ATUALIZAR_PEDIDO, f"pedido:{int(pid)}"
+        return TAREFA_ATUALIZAR_PEDIDO, chave_pedido(int(pid))
     if recurso in ("stock", "virtual_stock"):
         produto = dados.get("produto") or {}
         pid = (produto.get("id") if isinstance(produto, dict) else None) or dados.get("idProduto")

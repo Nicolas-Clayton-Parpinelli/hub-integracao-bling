@@ -48,6 +48,14 @@ class Emissor:
         self.registro: deque = deque(maxlen=200)
         self._trava = threading.Lock()
 
+    def pendentes(self) -> int:
+        """Avisos ainda por sair: na saída, aguardando nova tentativa ou sendo entregues agora.
+        Com 0, o e2e sabe que nada mais vai chegar ao hub (sem precisar de "sleep")."""
+        est = self._estado()
+        with est.trava:
+            na_saida = len(est.saida)
+        return na_saida + len(self.reentregas) + int(self._trava.locked())
+
     def _entregar(self, envelope: dict, copias: int) -> list[int]:
         corpo = json.dumps(envelope, ensure_ascii=False).encode()
         cabecalhos = {

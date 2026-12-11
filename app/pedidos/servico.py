@@ -138,7 +138,9 @@ def classificar_erro(exc: Exception) -> str:
         return "limite"
     if isinstance(exc, ErpAuthError):
         return "login"
-    if isinstance(exc, SkuNaoEncontrado | ErpRequestError):
+    from app.fila.chaves import ChaveInvalida
+
+    if isinstance(exc, SkuNaoEncontrado | ErpRequestError | ChaveInvalida):
         return "permanente"
     if isinstance(exc, ErpUnavailable):
         return "temporario"

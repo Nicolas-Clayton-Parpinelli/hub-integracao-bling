@@ -7,3 +7,5 @@ __pycache__/
 
 # Saída do gravador de respostas do Bling (revisar antes de virar fixture)
 gravacoes/
+.coverage
+htmlcov/

@@ -230,9 +230,21 @@ def test_avisos_simultaneos_nao_esperam_uns_pelos_outros(session, erp, monkeypat
 
     original = recebimento.registrar
 
+    import threading
+
+    ao_mesmo_tempo, pico, trava = 0, 0, threading.Lock()
+
     def lento(*args, **kwargs):
-        time.sleep(0.3)  # simula um banco remoto lento
-        return original(*args, **kwargs)
+        nonlocal ao_mesmo_tempo, pico
+        with trava:
+            ao_mesmo_tempo += 1
+            pico = max(pico, ao_mesmo_tempo)
+        try:
+            time.sleep(0.3)  # simula um banco remoto lento
+            return original(*args, **kwargs)
+        finally:
+            with trava:
+                ao_mesmo_tempo -= 1
 
     monkeypatch.setattr(recebimento, "registrar", lento)
 
@@ -251,11 +263,11 @@ def test_avisos_simultaneos_nao_esperam_uns_pelos_outros(session, erp, monkeypat
                 ]
             )
 
-    inicio = time.perf_counter()
     respostas = asyncio.run(enviar_todos())
-    duracao = time.perf_counter() - inicio
     assert [r.status_code for r in respostas] == [200] * 8
-    assert duracao < 1.2, f"{duracao:.2f}s: os avisos foram atendidos um depois do outro"
+    # Conta quantos estavam gravando juntos, em vez de cronometrar (o tempo variava no CI):
+    # atendidos um depois do outro, o pico seria 1.
+    assert pico > 1, "os avisos foram atendidos um depois do outro"
 
 
 def test_aviso_agrupado_que_ficou_sem_tarefa_e_atendido_pela_varredura(session, erp):

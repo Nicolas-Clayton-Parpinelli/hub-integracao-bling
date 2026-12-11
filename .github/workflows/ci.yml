@@ -37,8 +37,8 @@ jobs:
         run: ruff check . && ruff format --check .
       - name: Migrações
         run: alembic upgrade head
-      - name: Testes
-        run: pytest -v
+      - name: Testes (com cobertura; abaixo de 90% o CI falha)
+        run: pytest -v --cov=app --cov-report=term-missing:skip-covered --cov-fail-under=90
 
   docker:
     runs-on: ubuntu-latest

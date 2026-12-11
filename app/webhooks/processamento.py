@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.erp.base import ErpClient
 from app.estoque.chaves import TAREFA_RECALCULAR_ESTOQUE, chave_estoque_sku
-from app.fila import fila
+from app.fila import chaves, fila
 from app.models import Pedido, WebhookEvento
 from app.pedidos.servico import ORIGEM_LOJA, registrar_evento
 
@@ -35,7 +35,7 @@ def concluir_avisos(session: Session, avisos: list[WebhookEvento], status: str, 
 
 
 def atualizar_pedido(session: Session, erp: ErpClient, erp_pedido_id: int) -> str:
-    avisos = avisos_da_chave(session, f"pedido:{erp_pedido_id}")
+    avisos = avisos_da_chave(session, chaves.chave_pedido(erp_pedido_id))
     atual = erp.obter_pedido_venda(erp_pedido_id)
     numero_loja = (atual or {}).get("numeroLoja") or ""
 
@@ -73,12 +73,11 @@ def _tipo_da_chave(chave: str) -> str | None:
     from app.estoque.chaves import TAREFA_RECALCULAR_PRECO
     from app.webhooks.recebimento import TAREFA_ATUALIZAR_PEDIDO
 
-    prefixo = chave.split(":", 1)[0]
     return {
         "pedido": TAREFA_ATUALIZAR_PEDIDO,
         "estoque": TAREFA_RECALCULAR_ESTOQUE,
         "preco": TAREFA_RECALCULAR_PRECO,
-    }.get(prefixo)
+    }.get(chaves.prefixo(chave))
 
 
 def varrer_agrupados(session: Session, idade_s: int = 120) -> int:

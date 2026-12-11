@@ -91,8 +91,15 @@ assert 'enviado' in tipos, tipos
 print('7. Com 500 e 429 de propósito, a fila tentou de novo e enviou:', ' -> '.join(tipos))"
 
 resumo() { curl -sf -H "$ADM" "$HUB/webhooks/resumo"; }
+esperar_avisos_entregues() {  # o Bling falso entrega em segundo plano: espera esvaziar
+  for _ in $(seq 1 30); do
+    [ "$(curl -sf "$BLING/_webhooks" | python3 -c "import json,sys; print(json.load(sys.stdin)['pendentes'])")" = "0" ] && return 0
+    sleep 1
+  done
+  echo "O Bling falso ainda tinha avisos para entregar depois de 30 s"; return 1
+}
+esperar_avisos_entregues  # nenhum aviso do pedido anterior pode cair na contagem abaixo
 esperar_fila_vazia
-sleep 2  # deixa sair qualquer aviso pendente do pedido anterior
 antes=$(resumo)
 curl -sf -X POST "$BLING/_caos" -H "Content-Type: application/json" -d '{"duplicar_webhooks": 50}' >/dev/null
 curl -sf -o /dev/null -X POST "$LOJA/checkout" --data-urlencode "qtd_TESTE-CANECA=1" --data-urlencode "nome=Cliente CI"
@@ -183,9 +190,13 @@ curl -sf -o /dev/null -b "$JAR" -X POST "$HUB/painel/caos/normal" --data-urlenco
 [ "$(taxa)" = "0.0" ]
 echo "11a. Painel: fechado sem login; mostra os $descartados descartados; caos só com CSRF"
 
-sleep 12  # uma janela de descarga das métricas
-limites=$(docker compose exec -T db psql -tA -U hub -d hub -c \
-  "SELECT coalesce(sum(qtd), 0) FROM metricas_minuto WHERE origem = 'bling-falso' AND status = 429")
+limites=0
+for _ in $(seq 1 30); do  # as métricas são gravadas em lote: espera a primeira descarga
+  limites=$(docker compose exec -T db psql -tA -U hub -d hub -c \
+    "SELECT coalesce(sum(qtd), 0) FROM metricas_minuto WHERE origem = 'bling-falso' AND status = 429")
+  [ "$limites" -gt 0 ] && break
+  sleep 1
+done
 [ "$limites" -gt 0 ]
 curl -sf -b "$JAR" "$HUB/painel" | grep -q "POST /pedidos/vendas"
 echo "11b. Métricas: $limites respostas 429 do Bling falso gravadas; endpoints na tela"

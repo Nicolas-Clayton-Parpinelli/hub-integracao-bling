@@ -33,6 +33,7 @@ from app.estoque.chaves import (
     chave_preco_id,
 )
 from app.fila import fila
+from app.fila.chaves import chave_rodada, chave_sku_da_rodada
 from app.models import Divergencia, EstoqueSincronizado, ProdutoErp, ReconciliacaoExecucao, Tarefa
 
 TAREFA_RECONCILIAR = "reconciliar"
@@ -49,12 +50,7 @@ def hoje_no_brasil(agora: datetime | None = None) -> date:
     return (agora or datetime.now(FUSO)).astimezone(FUSO).date()
 
 
-def chave_rodada(execucao_id: int) -> str:
-    return f"reconciliacao:{execucao_id}"
-
-
-def chave_sku(execucao_id: int, sku: str) -> str:
-    return f"reconciliacao:{execucao_id}:{sku}"
+chave_sku = chave_sku_da_rodada
 
 
 # --- criar rodadas ------------------------------------------------------------------
@@ -326,7 +322,7 @@ def resumo(session: Session, execucao: ReconciliacaoExecucao) -> dict:
                 Tarefa.chave.like(f"{chave_rodada(execucao.id)}:%"),
             ),
             Tarefa.tipo.in_((TAREFA_RECONCILIAR, TAREFA_RECONCILIAR_SKU)),
-            Tarefa.status.in_(("pendente", "executando", "pausada")),
+            Tarefa.status.in_(("pendente", "executando")),  # pausada (sem login) é "pendente"
         )
     )
     mortas = session.scalar(
