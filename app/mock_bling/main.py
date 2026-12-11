@@ -507,6 +507,7 @@ def ver_webhooks(request: Request, _: AdminMock):
         "url": emissor.url,
         "desativados": sorted(emissor.desativados),
         "aguardando_nova_tentativa": len(emissor.reentregas),
+        "pendentes": emissor.pendentes(),
         "ultimas_entregas": list(emissor.registro)[-30:],
     }
 

@@ -1,16 +1,9 @@
-"""Nomes das tarefas e chaves de estoque/preço (sem dependências: evita import circular)."""
+"""Nomes das tarefas de estoque/preço (sem dependências: evita import circular).
+O formato das chaves fica em app.fila.chaves."""
+
+from app.fila.chaves import chave_estoque_id, chave_estoque_sku, chave_preco_id
+
+__all__ = ["chave_estoque_id", "chave_estoque_sku", "chave_preco_id"]
 
 TAREFA_RECALCULAR_ESTOQUE = "recalcular_estoque"
 TAREFA_RECALCULAR_PRECO = "recalcular_preco"
-
-
-def chave_estoque_sku(sku: str) -> str:
-    return f"estoque:sku:{sku}"
-
-
-def chave_estoque_id(erp_produto_id: int) -> str:
-    return f"estoque:id:{erp_produto_id}"
-
-
-def chave_preco_id(erp_produto_id: int) -> str:
-    return f"preco:id:{erp_produto_id}"

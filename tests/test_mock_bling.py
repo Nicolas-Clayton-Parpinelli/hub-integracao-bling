@@ -323,6 +323,8 @@ def test_taxa_de_erro_aleatoria_respeita_a_proporcao(bling):
     for _ in range(200):
         est.janelas.clear()
         falhas += bling.get("/Api/v3/depositos", headers=h).status_code == 500
+    # Não é sorte: o fixture semeia o sorteio (semente=42), então o número é sempre o mesmo.
+    # A faixa só deixa o teste valer se a ordem dos sorteios mudar num refactor.
     assert 70 < falhas < 130
 
 

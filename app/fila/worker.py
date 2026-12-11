@@ -18,7 +18,7 @@ from app.db import get_engine
 from app.erp.factory import criar_erp_client
 from app.estoque import sincronizacao
 from app.estoque.chaves import TAREFA_RECALCULAR_ESTOQUE, TAREFA_RECALCULAR_PRECO
-from app.fila import fila
+from app.fila import chaves, fila
 from app.models import Pedido
 from app.pedidos import servico
 from app.reconciliacao import servico as reconciliacao
@@ -50,10 +50,10 @@ def executar_cancelar_no_erp(r: fila.Reivindicada) -> None:
 
 
 def _executar_por_chave(acao):
-    """Executor das tarefas de releitura: a chave diz o recurso (ex.: 'estoque:7')."""
+    """Executor das tarefas de releitura de pedido: a chave diz o recurso ('pedido:7')."""
 
     def executar(r: fila.Reivindicada) -> None:
-        recurso_id = int(r.chave.split(":", 1)[1])
+        recurso_id = chaves.ler_chave_pedido(r.chave)
         engine = get_engine()
         with Session(engine) as trabalho, Session(engine) as sessao_erp:
             acao(trabalho, criar_erp_client(sessao_erp), recurso_id)
@@ -68,8 +68,8 @@ def executar_recalcular_estoque(r: fila.Reivindicada) -> None:
     with Session(engine) as trabalho, Session(engine) as sessao_erp:
         erp = criar_erp_client(sessao_erp)
         avisos = processamento.avisos_da_chave(trabalho, r.chave)
-        _, tipo, valor = r.chave.split(":", 2)
-        sku = valor if tipo == "sku" else sincronizacao.sku_do_produto(trabalho, erp, int(valor))
+        alvo = chaves.ler_chave_estoque(r.chave)
+        sku = alvo.sku or sincronizacao.sku_do_produto(trabalho, erp, alvo.erp_produto_id)
         if sku is None:
             processamento.concluir_avisos(trabalho, avisos, "ignorado", "Produto sem SKU no ERP")
         else:
@@ -82,7 +82,7 @@ def executar_recalcular_preco(r: fila.Reivindicada) -> None:
     engine = get_engine()
     with Session(engine) as trabalho, Session(engine) as sessao_erp:
         avisos = processamento.avisos_da_chave(trabalho, r.chave)
-        produto_id = int(r.chave.rsplit(":", 1)[1])
+        produto_id = chaves.ler_chave_preco(r.chave)
         detalhe = sincronizacao.recalcular_preco(
             trabalho, criar_erp_client(sessao_erp), criar_loja_client(), produto_id
         )
@@ -92,7 +92,7 @@ def executar_recalcular_preco(r: fila.Reivindicada) -> None:
 
 def executar_reconciliar(r: fila.Reivindicada) -> None:
     """Chave 'reconciliacao:N': lista os SKUs e enfileira uma tarefa por SKU."""
-    execucao_id = int(r.chave.split(":")[1])
+    execucao_id = chaves.ler_chave_rodada(r.chave)
     engine = get_engine()
     with Session(engine) as trabalho, Session(engine) as sessao_erp:
         reconciliacao.espalhar_rodada(
@@ -103,11 +103,11 @@ def executar_reconciliar(r: fila.Reivindicada) -> None:
 
 def executar_reconciliar_sku(r: fila.Reivindicada) -> None:
     """Chave 'reconciliacao:N:SKU'."""
-    _, execucao_id, sku = r.chave.split(":", 2)
+    execucao_id, sku = chaves.ler_chave_sku_da_rodada(r.chave)
     engine = get_engine()
     with Session(engine) as trabalho, Session(engine) as sessao_erp:
         reconciliacao.reconciliar_sku(
-            trabalho, criar_erp_client(sessao_erp), criar_loja_client(), int(execucao_id), sku
+            trabalho, criar_erp_client(sessao_erp), criar_loja_client(), execucao_id, sku
         )
         trabalho.commit()
 
@@ -122,6 +122,7 @@ EXECUTORES = {
     reconciliacao.TAREFA_RECONCILIAR_SKU: executar_reconciliar_sku,
 }
 
+# Decisão da fila -> status do pedido ("pausada" é uma decisão: a tarefa volta como "pendente").
 STATUS_DO_PEDIDO = {"pendente": "na_fila", "morta": "erro", "pausada": "aguardando_login"}
 
 

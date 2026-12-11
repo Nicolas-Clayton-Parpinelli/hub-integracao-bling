@@ -153,3 +153,18 @@ def test_entrada_sem_aviso_soma_e_nao_emite():
     antes = est.saldo_total(pid)
     assert est.entrada_sem_aviso("TESTE-CAM-P", Decimal(8))
     assert est.saldo_total(pid) == antes + 8 and len(est.saida) == 0
+
+
+def test_pendentes_conta_saida_e_novas_tentativas():
+    """O e2e espera isto chegar a 0 em vez de dormir um tempo fixo."""
+    est, emissor, carteiro, agora = _montar(status=500)
+    assert emissor.pendentes() == 0
+    pid = sorted(est.produtos)[0]
+    est.lancar_estoque(pid, est.deposito_padrao, "E", Decimal(3), "")
+    assert emissor.pendentes() == 1  # na saída
+    emissor.entregar_pendentes()
+    assert emissor.pendentes() == 1  # o hub respondeu 500: aguardando nova tentativa
+    carteiro.status = 200
+    agora[0] += ESPERA_ENTRE_TENTATIVAS_S[0]
+    emissor.entregar_pendentes()
+    assert emissor.pendentes() == 0
