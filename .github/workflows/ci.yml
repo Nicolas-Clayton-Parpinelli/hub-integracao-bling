@@ -35,6 +35,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Lint
         run: ruff check . && ruff format --check .
+      - name: Dependências sem vulnerabilidade conhecida
+        run: pip-audit -r requirements.txt -r requirements-dev.txt
       - name: Migrações
         run: alembic upgrade head
       - name: Testes (com cobertura; abaixo de 90% o CI falha)
