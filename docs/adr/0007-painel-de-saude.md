@@ -18,7 +18,7 @@ idempotência, reconciliação), feito em HTML no servidor, sem React e com cust
    fora do ar. As únicas chamadas para fora vêm dos botões, como o de caos.
 3. **Login com o `ADMIN_TOKEN`.**
    - A sessão dura 12 h, num cookie assinado com HMAC que é HttpOnly, SameSite=Strict e
-     `path=/painel`. Com `PAINEL_COOKIE_SEGURO=true`, o cookie só trafega por HTTPS.
+     `path=/painel` (desde a etapa 10, `path=/`: o login do Bling também confere a sessão, ADR 0009). Com `PAINEL_COOKIE_SEGURO=true`, o cookie só trafega por HTTPS.
    - A chave do cookie deriva do token, então trocar o token derruba as sessões.
    - Todo POST leva um token CSRF derivado do cookie. O Jinja escapa tudo, e o painel nunca usa
      `|safe`.
@@ -61,8 +61,8 @@ idempotência, reconciliação), feito em HTML no servidor, sem React e com cust
 - **Ruim:** o p95 é aproximado, porque mostra a faixa e não o valor exato. Para achar gargalo
   serve, para fechar SLA não.
 - **Ruim:** "quem aprovou" continua sendo um nome digitado. Há um token só, sem usuários.
-- **Ruim:** o login não tem limite de tentativas. Com um token de 64 caracteres hexadecimais,
-  adivinhar é inviável, mas o deploy (etapa 9) deve conferir o tamanho do token.
+- **Ruim (resolvido):** o login não tinha limite de tentativas. Desde a etapa 10 são 10 por minuto
+  por IP (ADR 0009), e o deploy recusa subir com token de admin curto.
 - **Ruim:** cada requisição grava em memória e a cada 10 s no banco. É pouco, mas não é zero, e
   rotas inesperadas têm um teto de 5 000 chaves no buffer.
 - **Ruim:** a atualização automática do painel recarrega a página inteira a cada 15 s, como uma

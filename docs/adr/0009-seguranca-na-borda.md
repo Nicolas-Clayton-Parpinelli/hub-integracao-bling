@@ -14,7 +14,8 @@ refletido na tela pública.
 ## Decisão
 
 1. **Tudo no hub exige token, salvo o que é público de propósito:** `/`, `/health`, `/saude`, os avisos
-   assinados com HMAC, `/bling/login` e `/bling/callback`. Um teste percorre **todas** as rotas e falha se
+   assinados com HMAC e `/bling/callback`. O `/bling/login` não pede token, mas exige a sessão de admin
+   do painel (item 2). Um teste percorre **todas** as rotas e falha se
    alguma nova esquecer o token. Ele também desce nos routers incluídos e falha se enxergar poucas rotas.
 2. **Conexão com o Bling:** `/bling/login` exige a sessão do painel. O `state` fica num cookie
    `HttpOnly; SameSite=Lax` do navegador que começou, e o callback só aceita o `state` desse mesmo navegador,
@@ -38,6 +39,8 @@ refletido na tela pública.
 - **Ruim:** o `/docs` do hub continua público. O código está no GitHub, então esconder o mapa das rotas não
   protegeria nada, e o `/docs` ajuda quem avalia o projeto.
 - **Ruim:** a sessão do painel não pode ser revogada antes das 12 h. Só trocar o `ADMIN_TOKEN` derruba todas.
-- **Ruim:** CPF e e-mail continuam em texto no banco. O painel mascara o CPF (ADR da demonstração), mas não há
-  criptografia por coluna nem prazo de retenção para dados pessoais.
+- **Ruim:** CPF e e-mail continuam em texto no banco. O painel não mostra nenhum dos dois, e para o
+  visitante mascara o nome (ADR 0007), mas não há criptografia por coluna nem prazo de retenção
+  para dados pessoais. O banco tem RLS ligado em todas as tabelas (migração 0011), o que fecha a
+  API REST do Supabase.
 - **Bom:** a regra "token em tudo" é testada automaticamente, então uma rota nova não escapa por esquecimento.

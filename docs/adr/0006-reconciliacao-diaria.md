@@ -61,8 +61,9 @@ O plano pede uma comparação diária que corrija o que é seguro e deixe o rest
   dia, mas chamadas em lote ficam para quando o catálogo crescer.
 - **Ruim:** a `origem_provavel` é um palpite. Ela compara com o último saldo gravado, e duas
   mudanças seguidas podem confundir o diagnóstico. A ação decidida não depende dela.
-- **Ruim:** no Render, se o serviço passar o dia todo dormindo, a rodada não roda. Acordar o
-  serviço é tarefa da etapa 9.
+- **Ruim:** no Render, se o serviço passar o dia todo dormindo, a rodada não roda. A etapa 9
+  decidiu **não** acordar o serviço com ping, porque as horas grátis são do workspace inteiro
+  (ADR 0008): a rodada roda na primeira vez que ele acorda depois das 3h.
 - **Bom:** a loja nunca sobe sozinha por uma diferença sem explicação, e o registro guarda quem
   decidiu e quando.
 

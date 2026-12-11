@@ -13,7 +13,7 @@ visita espera cerca de 1 minuto.
 > **Status:** as 10 etapas do plano estão concluídas. O projeto é de portfólio: na demonstração, ele
 > roda contra um simulador da API do Bling (veja [Limitações](#limitações)).
 
-| Recuperação sozinha (429, 429, 500 e enviado) | Painel de saúde |
+| Recuperação sozinha: 429 e 500 até o envio (rodada local, esperas curtas) | Painel de saúde (visão do admin) |
 |---|---|
 | ![Linha do tempo de um pedido](docs/prints/05-painel-linha-do-tempo.png) | ![Visão geral do painel](docs/prints/04-painel-visao-geral.png) |
 
@@ -98,16 +98,24 @@ docker compose up --build
 | http://localhost:8001 | Bling falso |
 | http://localhost:8000/docs | API do hub (OpenAPI) |
 
-Sem Docker, com um PostgreSQL rodando:
+Sem Docker, com um PostgreSQL rodando, o jeito mais simples é o **serviço único** (o mesmo do
+deploy): hub, worker, loja e Bling falso num processo só, em http://localhost:8000.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # no Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env
+cp .env.example .env               # e, no .env, as URLs do serviço único:
+#   LOJA_API_URL=http://127.0.0.1:8000/loja
+#   HUB_WEBHOOK_URL=http://127.0.0.1:8000/webhooks/loja/pedidos
+#   MOCK_BLING_URL_INTERNA=http://127.0.0.1:8000/bling-falso
+#   MOCK_BLING_URL_PUBLICA=http://localhost:8000/bling-falso
+#   MOCK_BLING_WEBHOOK_URL=http://127.0.0.1:8000/webhooks/bling-falso
 alembic upgrade head
-uvicorn app.main:app --reload
+python -m app.tudo_em_um
 ```
+
+`uvicorn app.main:app` sobe só o hub, sem worker, loja nem simulador: as compras não viram pedido.
 
 Todas as variáveis estão explicadas no [`.env.example`](.env.example).
 
@@ -120,7 +128,7 @@ ruff check . && ruff format --check .
 
 O CI ([GitHub Actions](.github/workflows/ci.yml)) roda em todo PR:
 
-- **lint, migrações e mais de 300 testes** contra um PostgreSQL de verdade, com cobertura mínima de
+- **lint, migrações e mais de 320 testes** (contando cada caso dos testes parametrizados) contra um PostgreSQL de verdade, com cobertura mínima de
   90%. Os testes cobrem corridas entre workers, lease vencido, fencing, aviso duplicado, cancelamento
   durante o envio e a fila travando por índice único;
 - **ponta a ponta no Docker** ([`scripts/e2e_compose.sh`](scripts/e2e_compose.sh)): login OAuth2,
@@ -131,8 +139,8 @@ O CI ([GitHub Actions](.github/workflows/ci.yml)) roda em todo PR:
   do Bling real roda contra o simulador, e o simulador precisa devolver todos os campos das respostas
   gravadas da API real.
 
-As proteções importantes passaram por **teste de mutação**: a guarda foi desfeita de propósito para
-conferir que algum teste falha.
+As proteções importantes passaram por **teste de mutação manual**: a guarda foi desfeita de
+propósito para conferir que algum teste falha. O resultado está nas descrições dos PRs da etapa 10.
 
 ## Bling falso
 
