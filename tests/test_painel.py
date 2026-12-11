@@ -189,6 +189,24 @@ def test_aprovar_sem_nome_nao_decide(session):
         assert s.get(Divergencia, did).acao == "pendente"
 
 
+def test_sku_pulado_nao_aparece_como_seta_vazia(session):
+    """Um SKU com recálculo na fila não tem valores: antes aparecia "em andamento ( → )"."""
+    with Session(get_engine()) as s:
+        execucao = reconciliacao.iniciar_manual(s, "teste")
+        s.add(Divergencia(execucao_id=execucao.id, sku="X", campo="estoque", acao="em_andamento"))
+        s.commit()
+    pagina = logado().get("/painel/reconciliacao").text
+    assert "conferida depois" in pagina and "( → )" not in pagina and "(—" not in pagina
+
+
+def test_saldo_do_erp_sem_casa_decimal_sobrando():
+    from decimal import Decimal
+
+    assert reconciliacao._numero(Decimal("20.0")) == "20"
+    assert reconciliacao._numero(Decimal("2.50")) == "2.5"
+    assert reconciliacao._numero(Decimal("0E+1")) == "0"
+
+
 def test_rodar_reconciliacao_pelo_painel(session):
     nav = logado()
     r = nav.post("/painel/reconciliacao/rodar", data={"csrf": csrf(nav), "nome": "Nicolas"})

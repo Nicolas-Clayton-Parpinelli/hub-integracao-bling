@@ -1,6 +1,8 @@
-# ADR 0007: painel de saúde feito no servidor, com métricas no Postgres
+# ADR 0007: Painel de saúde feito no servidor, com métricas no Postgres
 
-**Status:** aceito (etapa 8)
+- **Status:** aceita
+- **Data:** 10/12/2026
+- **Etapa:** 8
 
 ## Contexto
 

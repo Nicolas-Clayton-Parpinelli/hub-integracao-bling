@@ -2,6 +2,7 @@
 
 - **Status:** aceita
 - **Data:** 04/12/2026
+- **Etapa:** 2
 
 ## Contexto
 

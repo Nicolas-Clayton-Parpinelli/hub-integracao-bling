@@ -1,6 +1,8 @@
-# ADR 0006: reconciliação diária com correção segura e aprovação
+# ADR 0006: Reconciliação diária com correção segura e aprovação
 
-**Status:** aceito (etapa 7)
+- **Status:** aceita
+- **Data:** 10/12/2026
+- **Etapa:** 7
 
 ## Contexto
 

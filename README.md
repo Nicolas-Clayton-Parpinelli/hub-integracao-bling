@@ -1,221 +1,115 @@
 # Hub de integração Bling
 
-Serviço em Python que sincroniza pedidos, estoque e preços entre uma loja virtual e o ERP Bling (API v3).
-O foco é confiabilidade: não perder pedido, não duplicar pedido e se recuperar sozinho quando a API cai.
+[![CI](https://github.com/Nicolas-Clayton-Parpinelli/hub-integracao-bling/actions/workflows/ci.yml/badge.svg)](https://github.com/Nicolas-Clayton-Parpinelli/hub-integracao-bling/actions/workflows/ci.yml)
 
-> **Status:** etapa 6 de 10 concluída — estoque e preço do Bling chegam à loja sem desfazer as vendas.
+Serviço em Python que sincroniza **pedidos, estoque e preço** entre uma loja virtual e o ERP Bling
+(API v3). O foco é o que costuma dar errado em integração: o hub **não perde pedido, não duplica pedido
+e se recupera sozinho** quando a API do Bling cai ou limita as chamadas.
 
-## Por que um "Bling falso"?
+**Demonstração:** https://hub-integracao-bling.onrender.com. Entre como visitante, sem senha, e siga o
+roteiro de 5 minutos da página inicial. O serviço dorme depois de 15 minutos sem visita, e a primeira
+visita espera cerca de 1 minuto.
 
-O Bling é um ERP pago. Para o projeto funcionar sem custo e ser testável de ponta a ponta, ele roda contra um
-**simulador da API v3** (mesmos formatos, OAuth2, webhooks e erros como 429 e 500). O código fala com uma interface
-`ErpClient`, e trocar o simulador pelo Bling real é mudar a variável `ERP_BACKEND`. Integrações sérias usam
-simuladores assim para testes; o motivo está em [`docs/adr/0001`](docs/adr/0001-bling-falso-e-adaptador.md).
+> **Status:** as 10 etapas do plano estão concluídas. O projeto é de portfólio: na demonstração, ele
+> roda contra um simulador da API do Bling (veja [Limitações](#limitações)).
+
+| Recuperação sozinha (429, 429, 500 e enviado) | Painel de saúde |
+|---|---|
+| ![Linha do tempo de um pedido](docs/prints/05-painel-linha-do-tempo.png) | ![Visão geral do painel](docs/prints/04-painel-visao-geral.png) |
+
+| Loja de exemplo | Reconciliação com aprovação |
+|---|---|
+| ![Loja](docs/prints/02-loja.png) | ![Reconciliação](docs/prints/06-painel-reconciliacao.png) |
+
+## O que ele resolve
+
+| Problema real de integração | Como o hub trata | Onde está a decisão |
+|---|---|---|
+| A API cai (500) ou limita (429) no meio do pedido | Fila no PostgreSQL com novas tentativas, espera crescente e fila de mortos | [ADR 0002](docs/adr/0002-fila-no-postgres.md), [0003](docs/adr/0003-novas-tentativas-e-duplicidade.md) |
+| A resposta se perde e o pedido seria criado duas vezes | Antes de criar, procura no Bling pelo número da loja | [ADR 0003](docs/adr/0003-novas-tentativas-e-duplicidade.md) |
+| O Bling manda o mesmo aviso várias vezes, fora de ordem | Grava cada aviso uma vez e relê o estado atual na API | [ADR 0004](docs/adr/0004-webhooks-do-erp.md) |
+| Copiar o saldo do Bling desfaria as vendas em aberto | Loja = saldo no Bling − pedidos que o Bling ainda não baixou | [ADR 0005](docs/adr/0005-estoque-da-loja.md) |
+| Alguém mexe no estoque por fora | Reconciliação diária: corrige para baixo sozinha, para cima só com aprovação | [ADR 0006](docs/adr/0006-reconciliacao-diaria.md) |
+| Ninguém sabe se a integração está saudável | Painel com fila, avisos, login do Bling, chamadas por minuto e p95 | [ADR 0007](docs/adr/0007-painel-de-saude.md) |
+| Pedido cancelado continua reservando e aberto no ERP | Cancelamento de ponta a ponta, inclusive durante o envio | [ADR 0010](docs/adr/0010-cancelamento-e-cliente-existente.md) |
 
 ## Stack
 
-Python 3.12 · FastAPI · PostgreSQL 16 · SQLAlchemy 2 + Alembic · pytest · Docker Compose · GitHub Actions
+Python 3.12 · FastAPI · PostgreSQL 16 · SQLAlchemy 2 + Alembic · Jinja2 · pytest · Docker Compose ·
+GitHub Actions · Render + Supabase
+
+## Como as peças conversam
+
+```
+Loja (8002) ──pedido/cancelamento assinado (HMAC)──▶ Hub (8000) ──pedido + tarefa, mesma transação──▶ PostgreSQL
+     ▲                                                 │  ▲                                              │
+     └──────── estoque e preço (assinado) ─────────────┘  └── avisos do Bling (assinados)                │
+                                                                                                         │
+                                         Worker ◀── reivindica com FOR UPDATE SKIP LOCKED + lease ───────┘
+                                           │
+                                           └── OAuth2 + API v3 ──▶ Bling real ou Bling falso (8001)
+```
+
+1. **Compra.** A loja baixa o próprio estoque com os produtos travados e manda o pedido ao hub,
+   assinado com HMAC-SHA256 e com horário (assinatura errada ou com mais de 5 minutos é recusada).
+2. **Registro.** O hub grava o pedido **e** a tarefa na mesma transação e responde 202 na hora. Um
+   `id_externo` entra uma vez só.
+3. **Envio.** O worker pega a tarefa com `FOR UPDATE SKIP LOCKED` e um *lease*; um contador de
+   execução (*fencing*) impede que um worker atrasado grave por cima. Antes de criar, procura o
+   pedido no Bling. O contato do cliente é reaproveitado pelo CPF.
+4. **Falhas.** 5xx e timeout tentam de novo com espera crescente e sorteada; 429 espera no mínimo 15 s;
+   dado recusado ou SKU inexistente vai para a fila de mortos; sem login, pausa sem gastar tentativa.
+5. **Volta.** Os avisos do Bling disparam a releitura do pedido, do estoque ou do preço, e a loja
+   recebe o disponível calculado.
+
+Cada passo e cada falha ficam na **linha do tempo** do pedido.
+
+## Limitações
+
+O que o projeto **não** faz, ou só fez no simulador:
+
+- **Bling real:** o login OAuth2, as leituras e o formato das respostas foram conferidos numa conta de
+  teste do Bling. As respostas reais, anonimizadas, viraram testes de contrato. A demonstração no ar
+  usa o simulador, porque a conta de teste vence. **Não foram conferidos no Bling real:** o id da
+  situação "Cancelado" e a busca de contato por CPF (ADR 0010).
+- **Fora do escopo:** frete, desconto por pedido, mais de um depósito, variações de produto e
+  devolução parcial. O pedido vai ao Bling com os itens e o preço unitário.
+- **Um worker só.** Isso basta para o limite de 3 req/s do Bling, mas a vazão não cresce com mais
+  máquinas sem mudar a fila (ADR 0002).
+- **Demonstração grátis:** o serviço dorme sem visita e recomeça do zero ao acordar, porque o
+  simulador vive na memória. A reconciliação "diária" só roda se o serviço estiver acordado.
+- **Limite de requisições na memória:** a proteção por IP do serviço publicado vale por processo
+  (ADR 0009). Com mais de uma instância, precisaria ir para o banco ou para um Redis.
 
 ## Como rodar
 
-Com Docker (recomendado):
+Com Docker (recomendado), sobe hub, worker, loja, Bling falso e PostgreSQL:
 
 ```bash
+cp .env.example .env    # preencha as 4 variáveis obrigatórias do topo
 docker compose up --build
-curl http://localhost:8000/health
 ```
 
-Sem Docker (precisa de um PostgreSQL rodando):
+| Endereço | O que é |
+|---|---|
+| http://localhost:8000/painel | Painel (entre com o `ADMIN_TOKEN`) |
+| http://localhost:8000/bling/login | Conecta ao Bling falso: clique em **Autorizar** |
+| http://localhost:8002 | Loja de exemplo |
+| http://localhost:8001 | Bling falso |
+| http://localhost:8000/docs | API do hub (OpenAPI) |
+
+Sem Docker, com um PostgreSQL rodando:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # no Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env               # ajuste DATABASE_URL se precisar
+cp .env.example .env
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-## Como as peças conversam
-
-```
-Loja (8002) ──webhook assinado──▶ Hub (8000) ──grava pedido + tarefa──▶ PostgreSQL
-                                                                          │
-                                   Worker ◀──reivindica (SKIP LOCKED)─────┘
-                                     │
-                                     └──OAuth2 + API v3──▶ Bling real ou Bling falso (8001)
-```
-
-1. O cliente compra na **loja**. A loja baixa o próprio estoque numa transação com os produtos
-   travados (`FOR UPDATE`), então duas compras do último item não vendem o mesmo item duas vezes.
-2. A loja manda o pedido ao **hub** num webhook assinado com HMAC-SHA256 (`X-Loja-Assinatura`) e com
-   horário (`X-Loja-Timestamp`). O hub recusa assinatura errada e requisição com mais de 5 minutos.
-3. O hub grava o pedido **e uma tarefa na fila, na mesma transação**, e responde na hora (202). Um
-   `id_externo` só entra uma vez, e nunca há duas tarefas ativas para o mesmo pedido.
-4. O **worker** pega a tarefa com `FOR UPDATE SKIP LOCKED` e um *lease*, procura no ERP se o pedido já
-   existe (para não duplicar), encontra o produto pelo SKU, cria ou reaproveita o contato e cria o
-   pedido de venda. Cada passo e cada falha ficam na **linha do tempo** (`GET /pedidos/{id}`).
-5. Se o ERP falhar, a fila decide ([ADR 0003](docs/adr/0003-novas-tentativas-e-duplicidade.md)):
-   - 5xx e timeout: tenta de novo com espera crescente e variação aleatória;
-   - 429: o mesmo, com espera mínima maior;
-   - dado recusado ou SKU inexistente: **fila de mortos**, com reprocessamento manual;
-   - sem token válido: pausa sem gastar tentativa até um novo login.
-
-Por que a fila está no PostgreSQL, e não no Redis: [ADR 0002](docs/adr/0002-fila-no-postgres.md).
-
-### Avisos do Bling (webhooks)
-
-O Bling avisa quando um pedido ou um estoque muda. Ele pode mandar o **mesmo aviso várias vezes** e
-**fora de ordem**, e desativa o webhook se o hub não responder 2xx em 5 segundos
-([ADR 0004](docs/adr/0004-webhooks-do-erp.md)). Por isso o hub:
-
-1. confere a assinatura `X-Bling-Signature-256` sobre os bytes recebidos;
-2. grava o aviso **uma vez só** (`companyId` + `eventId` únicos); as repetições só somam um contador;
-3. enfileira uma **releitura** do recurso na API (uma por recurso esperando) e responde na hora;
-4. o worker relê o estado atual, de modo que a ordem dos avisos não importa.
-
-`GET /webhooks/resumo` mostra quantos avisos chegaram, quantos eram únicos e quantos foram
-descartados por duplicidade. Com o Bling falso repetindo cada aviso 50 vezes, o CI confere
-"1 único, 49 descartados".
-
-### Estoque e preço (Bling → loja)
-
-O Bling **não baixa o estoque** de um pedido em aberto: a baixa vem quando o pedido vira Atendido.
-Copiar o saldo do Bling para a loja desfaria as vendas. Por isso ([ADR 0005](docs/adr/0005-estoque-da-loja.md)):
-
-```
-disponível na loja = saldo no Bling − pedidos da loja que o Bling ainda não descontou
-```
-
-- Recalculado do zero a cada aviso de estoque ou de pedido, a cada compra e na ressincronização.
-- Em caso de dúvida (situação desconhecida, Bling fora do ar), mostra estoque **de menos**, nunca de mais.
-- O preço muda na loja quando o Bling avisa que o produto mudou.
-- `GET /estoque` mostra, por SKU, o saldo no Bling, as reservas e o que foi para a loja.
-
-### Reconciliação diária
-
-Uma vez por dia (a partir das 3h de Brasília, ou quando você pedir), o hub compara a loja com o
-Bling, SKU por SKU ([ADR 0006](docs/adr/0006-reconciliacao-diaria.md)):
-
-| Encontrou | O que acontece |
-|---|---|
-| Loja com **mais** estoque do que devia | Corrige na hora, para baixo |
-| Loja com **menos** estoque do que devia | Fica pendente até alguém aprovar |
-| Preço diferente | Fica pendente até alguém aprovar |
-| SKU só na loja ou só no Bling | Só informa |
-
-Enquanto houver pendência, os recálculos de rotina podem **baixar** a loja, mas não subir.
-Assim uma compra no meio do caminho não aplica sem aprovação o aumento que estava esperando.
-Cada decisão guarda quem aprovou e quando.
-
-```bash
-curl -X POST localhost:8000/reconciliacao -H "X-Admin-Token: $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" -d '{"nome": "Nicolas"}'
-curl localhost:8000/reconciliacao/pendentes
-curl -X POST localhost:8000/reconciliacao/divergencias/1/aprovar -H "X-Admin-Token: $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" -d '{"nome": "Nicolas"}'
-```
-
-### Painel de saúde
-
-Abra `http://localhost:8000/painel` e entre com o `ADMIN_TOKEN` do `.env` ([ADR 0007](docs/adr/0007-painel-de-saude.md)).
-
-- **Visão geral:** conexão com o Bling (quantos dias faltam para o login vencer), fila (prontas,
-  atrasadas, esperando nova tentativa, mortas), avisos recebidos e descartados, reconciliação,
-  gráfico das chamadas ao Bling por minuto (ok, 429 e falha) e a tabela de endpoints da última
-  hora, com erros, média e p95.
-- **Pedidos:** a linha do tempo de cada um.
-- **Fila:** a fila de mortos, com o botão **Reprocessar**.
-- **Reconciliação:** aprovar ou rejeitar com o seu nome, e rodar na hora.
-- **Teste de caos** (só com o Bling falso): botões que ligam 429, 500 ou lentidão.
-
-O painel lê só o banco: abre mesmo com o Bling fora do ar. `GET /saude` dá o mesmo resumo em
-JSON, sem dados de cliente, e responde 503 quando algo está em "problema".
-
-## Bling falso
-
-Sobe junto com `docker compose up` em `http://localhost:8001` e imita a API v3:
-
-- OAuth2 com tela de autorizar, `code` de uso único que vence em 30 s e refresh token trocado a cada uso;
-- como a conta real, pedido em aberto **não** baixa estoque; mudar a situação para Atendido
-  (`PATCH /Api/v3/pedidos/vendas/{id}/situacoes/9`) lança o estoque e Cancelado (12) devolve;
-- produtos, saldos e lançamentos de estoque (`B`, `E`, `S`), depósitos, contatos e pedidos de venda
-  (o pedido baixa o estoque);
-- erros no mesmo formato do Bling (`{"error": {"type", "message", "description", "fields"}}`);
-- limite real de **3 requisições por segundo** por token (acima disso, 429).
-
-Com `ERP_BACKEND=mock` (o padrão), o hub usa **o mesmo adaptador** do Bling real; só os endereços
-mudam. Para conectar: abra `http://localhost:8000/bling/login` e clique em **Autorizar**.
-
-### Modo caos
-
-> Os endereços `/_caos`, `/_estoque_sem_aviso` e `/_reset` não têm senha: existem só no simulador, para testes e demonstração.
-
-```bash
-# 30% das respostas com 429, 10% com 500 e 2 s de lentidão
-curl -X POST localhost:8001/_caos -H "Content-Type: application/json" \
-     -d '{"taxa_429": 0.3, "taxa_500": 0.1, "latencia_ms": 2000}'
-
-# Ou uma sequência exata: a próxima dá 500, a seguinte 429, depois volta ao normal
-curl -X POST localhost:8001/_caos -H "Content-Type: application/json" -d '{"proximas": [500, 429]}'
-
-curl -X DELETE localhost:8001/_caos   # desliga
-curl -X POST localhost:8001/_reset    # volta aos dados iniciais
-```
-
-## No ar (Render + Supabase)
-
-Demonstração em um único serviço grátis do Render, com o banco no Supabase
-([ADR 0008](docs/adr/0008-deploy-servico-unico.md)):
-
-| Caminho | O que é |
-|---|---|
-| `/loja/` | Loja de exemplo: faça uma compra |
-| `/painel` | Painel de saúde (login com o `ADMIN_TOKEN`) |
-| `/bling-falso/` | Simulador da API v3 do Bling |
-| `/docs` | API do hub (OpenAPI) |
-
-Antes de entrar, saiba de três coisas:
-
-- **Acordar:** depois de 15 minutos sem visita, o serviço dorme, e a primeira visita espera cerca
-  de 1 minuto.
-- **Dados:** a demonstração usa o Bling falso e **recomeça do zero sempre que o serviço acorda**,
-  porque o simulador vive na memória.
-- **Bling real:** ele foi conferido localmente (ADRs 0003 e 0005), mas não fica no ar porque o
-  período de teste vence.
-
-Para publicar a sua cópia:
-
-1. No Supabase, crie um projeto na região **East US (N. Virginia)**, a mesma do Render. Copie a
-   string **Session pooler** (Connect > Session pooler).
-2. No Render, crie o serviço pelo `render.yaml` (Blueprint) ou manualmente com os mesmos valores.
-   Os segredos são gerados pelo próprio Render.
-3. Cole a `DATABASE_URL` no painel do Render (Environment) e faça o deploy. Se algum segredo estiver
-   fraco, o serviço se recusa a subir e diz qual.
-4. Pegue o `ADMIN_TOKEN` no Environment do Render para entrar no painel.
-
-## Conectar ao Bling real
-
-1. Crie um aplicativo **privado** no Bling (Central de Extensões → Área do integrador) com o link de
-   redirecionamento `http://localhost:8000/bling/callback`.
-2. No `.env`, preencha `BLING_CLIENT_ID`, `BLING_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY`,
-   `LOJA_WEBHOOK_SECRET`, `ADMIN_TOKEN` e `ERP_BACKEND=real`.
-3. Suba a aplicação e abra `http://localhost:8000/bling/login`. Depois de autorizar, `/bling/status`
-   mostra a conexão.
-
-**Segurança dos tokens:** ficam no PostgreSQL criptografados (Fernet); o `state` do OAuth2 é de uso
-único e vence em 10 minutos (proteção contra CSRF); a renovação trava a linha do token
-(`SELECT … FOR UPDATE`) para dois processos não gastarem o mesmo refresh token, já que o Bling
-bloqueia o IP após 20 pedidos de token em 1 minuto.
-
-### Gravar respostas reais (anonimizadas)
-
-```bash
-docker compose run --rm -v ./gravacoes:/app/gravacoes api python -m scripts.gravar_respostas
-```
-
-Os arquivos vão para a pasta `gravacoes/`, que o Git ignora. Nomes, documentos, e-mails, telefones
-e endereços viram `<anonimizado>`. Revise antes de copiar algum para `tests/fixtures/bling`.
+Todas as variáveis estão explicadas no [`.env.example`](.env.example).
 
 ## Testes
 
@@ -224,54 +118,102 @@ pytest -v
 ruff check . && ruff format --check .
 ```
 
-O CI roda lint, migrações e testes contra um PostgreSQL real. Depois sobe o `docker compose`
-(hub + Bling falso + loja + Postgres) e roda o fluxo inteiro de ponta a ponta
-(`scripts/e2e_compose.sh`): login OAuth2, compra na loja, pedido criado pelo worker no Bling falso
-e, com o modo caos devolvendo 500 e 429, a fila tentando de novo até enviar. Depois o Bling falso
-entrega cada aviso 50 vezes, e o hub guarda um e descarta 49. Por fim, confere que a loja mostra
-o estoque certo (saldo do Bling menos os pedidos em aberto).
+O CI ([GitHub Actions](.github/workflows/ci.yml)) roda em todo PR:
 
-Os **testes de contrato** (`tests/test_contrato_mock.py`) rodam o adaptador do Bling real contra o
-Bling falso e conferem se o falso devolve todos os campos das respostas gravadas da API real.
+- **lint, migrações e mais de 300 testes** contra um PostgreSQL de verdade, com cobertura mínima de
+  90%. Os testes cobrem corridas entre workers, lease vencido, fencing, aviso duplicado, cancelamento
+  durante o envio e a fila travando por índice único;
+- **ponta a ponta no Docker** ([`scripts/e2e_compose.sh`](scripts/e2e_compose.sh)): login OAuth2,
+  compra, pedido criado pelo worker, modo caos com 500 e 429 e a fila se recuperando, o mesmo aviso
+  50 vezes (1 guardado, 49 descartados), estoque certo na loja, reconciliação com aprovação, painel e
+  cancelamento;
+- **testes de contrato** ([`tests/test_contrato_mock.py`](tests/test_contrato_mock.py)): o adaptador
+  do Bling real roda contra o simulador, e o simulador precisa devolver todos os campos das respostas
+  gravadas da API real.
 
-## Endpoints
+As proteções importantes passaram por **teste de mutação**: a guarda foi desfeita de propósito para
+conferir que algum teste falha.
 
-| Método | Rota | O que faz |
-|---|---|---|
-| GET | `/health` | `200` se o banco responde; `503` se não responde |
-| GET | `/bling/login` | Redireciona para a autorização do Bling |
-| GET | `/bling/callback` | Recebe o code, valida o state e guarda os tokens |
-| GET | `/bling/status` | Diz se está conectado e quando o token vence (nunca mostra o token) |
-| POST | `/webhooks/loja/pedidos` | Recebe pedido da loja (exige assinatura HMAC) |
-| GET | `/pedidos` | Últimos pedidos e o estado de cada um no ERP |
-| GET | `/pedidos/{id}` | Pedido com itens e linha do tempo |
-| GET | `/fila` | Quantidade de tarefas por situação |
-| GET | `/fila/mortas` | Fila de mortos (exige `X-Admin-Token`) |
-| POST | `/fila/tarefas/{id}/reprocessar` | Devolve uma tarefa morta à fila (exige `X-Admin-Token`) |
-| POST | `/webhooks/bling` e `/webhooks/bling-falso` | Avisos do ERP (exige `X-Bling-Signature-256`) |
-| GET | `/webhooks/resumo` | Recebidos, únicos e descartados por duplicidade |
-| GET | `/webhooks/eventos` | Últimos avisos, com status e repetições |
-| GET | `/estoque` | Por SKU: saldo no ERP, reservas e o disponível mandado à loja |
-| POST | `/estoque/ressincronizar` | Recalcula todos os SKUs da loja (exige `X-Admin-Token`) |
-| GET | `/painel` | Painel de saúde (login com o `ADMIN_TOKEN`) |
-| GET | `/saude` | Resumo da saúde em JSON; 503 quando há problema |
-| POST | `/reconciliacao` | Roda a reconciliação agora (exige `X-Admin-Token` e `{"nome"}`) |
-| GET | `/reconciliacao` | Últimas rodadas, com a situação e a contagem por ação |
-| GET | `/reconciliacao/{id}` | Relatório de uma rodada, com cada divergência |
-| GET | `/reconciliacao/pendentes` | Divergências esperando decisão |
-| POST | `/reconciliacao/divergencias/{id}/aprovar` | Aprova e recalcula na hora (exige `X-Admin-Token` e `{"nome"}`) |
-| POST | `/reconciliacao/divergencias/{id}/rejeitar` | Deixa a loja como está (exige `X-Admin-Token` e `{"nome"}`) |
+## Bling falso
 
-A loja fica em `http://localhost:8002` e o Bling falso em `http://localhost:8001`.
+Um simulador da API v3, que sobe junto com o `docker compose`. Ele imita:
 
-## Roteiro
+- OAuth2 com tela de autorizar, `code` de uso único e refresh token trocado a cada uso;
+- produtos, saldos, depósitos, contatos e pedidos de venda, com erros no formato do Bling;
+- pedido em aberto que **não** baixa estoque: só baixa quando a situação muda para Atendido;
+- o limite de **3 requisições por segundo** por token;
+- avisos (webhooks) assinados, repetidos e fora de ordem, e o webhook desativado depois de muitas falhas.
 
-1. Esqueleto: Docker Compose, CI, primeiro teste ✔
-2. Conexão com o Bling real (OAuth2) e Bling falso com modo caos ✔
-3. Loja mínima e criação de pedido ✔
-4. Fila de tarefas no PostgreSQL, novas tentativas e fila de mortos (DLQ) ✔
-5. Idempotência dos webhooks ✔
-6. Sincronização de estoque e preço ✔
-7. Reconciliação diária ✔
-8. Painel de saúde ✔
-9. Deploy (Render + Supabase) ✔ — https://hub-integracao-bling.onrender.com
+**Modo caos**, pelo painel ou pela API:
+
+```bash
+curl -X POST localhost:8001/_caos -H "Content-Type: application/json" \
+     -d '{"taxa_429": 0.3, "taxa_500": 0.1, "latencia_ms": 2000}'
+curl -X POST localhost:8001/_caos -H "Content-Type: application/json" -d '{"proximas": [500, 429]}'
+curl -X DELETE localhost:8001/_caos
+```
+
+No serviço publicado, essas rotas pedem `X-Admin-Token` (`MOCK_BLING_ADMIN_TOKEN`).
+
+## Endpoints do hub
+
+Quem chama cada rota: **público** (qualquer um), **assinado** (HMAC da loja ou do Bling) ou **admin**
+(cabeçalho `X-Admin-Token`).
+
+| Método | Rota | Acesso | O que faz |
+|---|---|---|---|
+| GET | `/health` | público | 200 se o banco responde, 503 se não |
+| GET | `/saude` | público | Níveis e contagens, sem dado de cliente; 503 com "problema" |
+| GET | `/bling/login` | painel (admin) | Começa o login OAuth2 no Bling |
+| GET | `/bling/callback` | público | Confere o `state` e o cookie de quem começou, e guarda os tokens |
+| GET | `/bling/status` | admin | Se está conectado e quando vence (nunca mostra o token) |
+| POST | `/webhooks/loja/pedidos` | assinado | Pedido novo da loja |
+| POST | `/webhooks/loja/pedidos/cancelamentos` | assinado | Cancelamento da loja (assinatura própria) |
+| POST | `/webhooks/{bling, bling-falso}` | assinado | Avisos do ERP (`X-Bling-Signature-256`) |
+| GET | `/pedidos` e `/pedidos/{id}` | admin | Pedidos; o detalhe traz itens e linha do tempo |
+| GET | `/fila` e `/fila/mortas` | admin | Tarefas por situação e fila de mortos |
+| POST | `/fila/tarefas/{id}/reprocessar` | admin | Devolve uma tarefa morta à fila |
+| GET | `/webhooks/resumo` e `/webhooks/eventos` | admin | Avisos recebidos, únicos e descartados |
+| GET | `/estoque` | admin | Por SKU: saldo no ERP, reservas e o que foi à loja |
+| POST | `/estoque/ressincronizar` | admin | Recalcula todos os SKUs |
+| POST | `/reconciliacao` | admin | Roda agora (`{"nome"}`) |
+| GET | `/reconciliacao`, `/reconciliacao/{id}` e `/reconciliacao/pendentes` | admin | Rodadas, relatório e pendências |
+| POST | `/reconciliacao/divergencias/{id}/aprovar` e `.../rejeitar` | admin | Decide com o nome de quem decidiu |
+
+O painel (`/painel`) usa login com cookie assinado e CSRF em todo formulário. O visitante vê tudo com
+os nomes de clientes mascarados.
+
+## Documentação
+
+- [Decisões (ADRs)](docs/adr): o porquê de cada escolha, com as alternativas descartadas.
+- [Runbook](docs/runbook.md): o que fazer quando cada alerta do painel acende.
+- Deploy: [ADR 0008](docs/adr/0008-deploy-servico-unico.md) e [`render.yaml`](render.yaml).
+  Para publicar a sua cópia:
+  1. Crie um projeto no Supabase.
+  2. Crie o serviço no Render pelo Blueprint.
+  3. Cole a `DATABASE_URL` do *Session pooler*. Os outros segredos o Render gera sozinho.
+
+## Como foi feito
+
+Este projeto foi feito por mim, Nicolas Parpinelli, com o **Claude (IA da Anthropic)** como par de
+programação. A maior parte do código foi escrita pelo Claude, sob a minha direção.
+
+O meu papel:
+
+- **Escopo e plano:** escolhi o problema, escrevi o plano com as 10 etapas, as regras do projeto
+  (custo zero, Docker, uma branch e um PR por etapa) e os critérios de pronto de cada etapa.
+- **Decisões:** decidi o que entrava e o que ficava como limitação, por exemplo cancelamento e
+  cliente existente dentro, frete e desconto fora, e visitante só leitura no painel.
+- **Bling real:** criei o aplicativo na conta de teste do Bling, fiz o login OAuth2 de verdade,
+  configurei as transições de estoque e gravei as respostas que viraram testes de contrato.
+- **Revisão e integração:** revisei e fiz o merge de cada PR, rodei o projeto no Docker na minha
+  máquina e montei o deploy (Supabase e Render).
+- **Avaliação:** submeti o projeto a uma banca de 12 avaliações independentes, também feitas com IA,
+  e priorizei as correções.
+
+Usar IA não dispensa entender o que foi entregue. As decisões estão nos ADRs, e cada correção chegou
+com um teste que falha sem ela.
+
+## Licença
+
+[MIT](LICENSE)

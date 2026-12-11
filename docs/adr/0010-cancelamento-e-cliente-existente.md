@@ -1,8 +1,8 @@
-# 0010 — Cancelamento de ponta a ponta e cliente que já existe no ERP
+# ADR 0010: Cancelamento de ponta a ponta e cliente que já existe no ERP
 
-- Status: aceita
-- Data: 2026-12-10
-- Origem: avaliação da etapa 10 (juízes 3 e 11)
+- **Status:** aceita
+- **Data:** 10/12/2026
+- **Etapa:** 10 (depois da banca de juízes)
 
 ## Contexto
 

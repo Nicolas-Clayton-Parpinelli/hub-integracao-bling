@@ -1,6 +1,8 @@
-# ADR 0009: segurança na borda do serviço publicado
+# ADR 0009: Segurança na borda do serviço publicado
 
-**Status:** aceito (etapa 10, depois da banca de juízes) · **Data:** 11/12/2026
+- **Status:** aceita
+- **Data:** 10/12/2026
+- **Etapa:** 10 (depois da banca de juízes)
 
 ## Contexto
 
