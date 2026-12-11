@@ -128,6 +128,7 @@ ruff check . && ruff format --check .
 
 O CI ([GitHub Actions](.github/workflows/ci.yml)) roda em todo PR:
 
+- **auditoria das dependências** (`pip-audit`): o CI falha se alguma tiver vulnerabilidade conhecida;
 - **lint, migrações e mais de 320 testes** (contando cada caso dos testes parametrizados) contra um PostgreSQL de verdade, com cobertura mínima de
   90%. Os testes cobrem corridas entre workers, lease vencido, fencing, aviso duplicado, cancelamento
   durante o envio e a fila travando por índice único;
